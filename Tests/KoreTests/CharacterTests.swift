@@ -32,6 +32,15 @@ final class CharacterTests: XCTestCase {
         XCTAssertTrue(motion.facingLeft)
     }
 
+    func testComesOutFromUnderTheNotch() {
+        let target = CGPoint(x: 300, y: 200), notch: CGFloat = 38
+        var motion = CharacterMotion(screen: screen, notch: notch, target: target, reduceMotion: false)
+        XCTAssertEqual(motion.position.y, screen.maxY - notch)
+        run(&motion, 0.3, to: target)
+        // Most of it, face included, is below the notch when it peeks.
+        XCTAssertLessThan(motion.position.y, screen.maxY - notch - CharacterMotion.size.height * 0.8)
+    }
+
     func testTrailsThePointerPastTheMarkAndComesBack() {
         let start = CGPoint(x: 300, y: 200), next = CGPoint(x: 700, y: 200)
         var motion = CharacterMotion(screen: screen, target: start, reduceMotion: false)
@@ -45,7 +54,33 @@ final class CharacterTests: XCTestCase {
     }
 
     func testOnlyActionsHaveLimbs() {
-        XCTAssertEqual(CharacterPose.allCases.filter { !CharacterMood.hasLimbs($0) }, [.wait, .point, .hide])
+        XCTAssertEqual(CharacterPose.allCases.filter { !CharacterMood.hasLimbs($0) }, [.wait, .blink, .point, .hide])
+    }
+
+    func testGesturesEndAtRest() {
+        for gesture in CharacterGesture.allCases {
+            let last = gesture.shape(at: 0.999)
+            XCTAssertLessThan(abs(last.squash) + abs(last.tilt) + abs(last.dx) + abs(last.dy), 0.01, "\(gesture)")
+            if gesture != .drop { XCTAssertEqual(gesture.shape(at: 0), .neutral, "\(gesture)") }
+        }
+    }
+
+    func testAStopIsCountedOnce() {
+        let start = CGPoint(x: 100, y: 200), next = CGPoint(x: 700, y: 200)
+        var motion = CharacterMotion(screen: screen, target: start, reduceMotion: false)
+        run(&motion, 2, to: start)
+        var stops = 0, moving = motion.isMoving
+        run(&motion, 2, to: next) {
+            if moving && !$0.isMoving { stops += 1 }
+            moving = $0.isMoving
+        }
+        XCTAssertEqual(stops, 1)
+    }
+
+    func testAHopGathersBeforeItJumps() {
+        XCTAssertGreaterThan(CharacterGesture.hop.shape(at: 0.2).squash, 0.1)
+        XCTAssertEqual(CharacterGesture.hop.shape(at: 0.2).dy, 0)
+        XCTAssertGreaterThan(CharacterGesture.hop.shape(at: 0.45).dy, 0.1)
     }
 
     func testSettlesOnlyAfterArriving() {
@@ -71,7 +106,8 @@ final class CharacterTests: XCTestCase {
 
     func testMoodFollowsTheAnswer() {
         XCTAssertEqual(CharacterMood.pose(state: .streaming, idle: 0), .think)
-        XCTAssertEqual(CharacterMood.pose(state: .done, idle: 0), .stretch)
+        XCTAssertEqual(CharacterMood.pose(state: .done, idle: 0), .done)
+        XCTAssertEqual(CharacterMood.pose(state: .done, idle: 1.2), .stretch)
         XCTAssertEqual(CharacterMood.pose(state: .done, idle: 5), .wait)
         XCTAssertEqual(CharacterMood.pose(state: .done, idle: 60), .sleep)
         XCTAssertEqual(CharacterMood.pose(state: .stopped, idle: 0), .wait)

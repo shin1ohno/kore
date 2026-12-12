@@ -22,6 +22,8 @@ final class PointerOverlay {
     /// Mouse jitter below this distance does not undo a keyboard selection.
     private let jitter: CGFloat = 4
     private var motion: CharacterMotion?
+    /// Was trailing the pointer on the last tick, the entrance not counted.
+    private var wasTrailing = false
     private var ticker: Timer?
     private var lastTick = 0.0
 
@@ -60,6 +62,8 @@ final class PointerOverlay {
         ticker?.invalidate()
         ticker = nil
         motion = nil
+        wasTrailing = false
+        views.forEach { $0.stopCharacter() }
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         views.removeAll()
@@ -78,7 +82,9 @@ final class PointerOverlay {
     private func startCharacter() {
         let mouse = NSEvent.mouseLocation
         let screen = screenFrame(at: mouse)
-        motion = CharacterMotion(screen: screen, target: CharacterMotion.target(pointer: mouse, screen: screen),
+        let notch = NSScreen.screens.first { $0.frame.contains(mouse) }?.safeAreaInsets.top ?? 0
+        motion = CharacterMotion(screen: screen, notch: notch,
+                                 target: CharacterMotion.target(pointer: mouse, screen: screen),
                                  reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         wake()
         tick()
@@ -107,15 +113,19 @@ final class PointerOverlay {
             ticker = nil
         }
         guard let motion else { return }
+        // It travels with a plain face and reacts once it has arrived.
         let pose: CharacterPose
         switch current {
+        case _ where motion.isMoving: pose = .wait
         case .element: pose = .point
         case .secure: pose = .hide
         case .none: pose = .wait
         }
+        let stopped = wasTrailing && !motion.isMoving
+        wasTrailing = motion.isMoving && !motion.isArriving
         // Its pointed corner is on the left: it trails behind while moving, and points at the pointer at rest.
         let mirrored = motion.isMoving ? motion.facingLeft : motion.position.x < mouse.x
-        views.forEach { $0.place(character: pose, motion: motion, mirrored: mirrored) }
+        views.forEach { $0.place(character: pose, motion: motion, mirrored: mirrored, wobble: stopped && pose == .wait) }
     }
 
     /// Global AX point (top-left origin of the primary display) for the mouse position.
@@ -196,12 +206,19 @@ final class OverlayView: NSView {
     required init?(coder: NSCoder) { nil }
 
     /// `frame` is in global AppKit coordinates.
-    func place(character pose: CharacterPose, motion: CharacterMotion, mirrored: Bool) {
+    func stopCharacter() {
+        character.isAnimated = false
+    }
+
+    func place(character pose: CharacterPose, motion: CharacterMotion, mirrored: Bool, wobble: Bool = false) {
         let origin = window?.frame.origin ?? .zero
         character.frame = CharacterView.padded(motion.frame.offsetBy(dx: -origin.x, dy: -origin.y))
         character.squash = motion.squash
         character.tilt = motion.tilt
+        // Only the display it is on performs; set first, so the pose's own gesture is not lost.
+        character.isAnimated = bounds.intersects(motion.frame.offsetBy(dx: -origin.x, dy: -origin.y))
         character.pose = pose
+        if wobble { character.act(.wobble) }
         character.mirrored = mirrored
         character.isHidden = false
     }
