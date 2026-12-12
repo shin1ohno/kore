@@ -34,7 +34,8 @@ private struct AskView: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(send)
             HStack {
-                Text(model.status).font(.caption).foregroundStyle(.red).lineLimit(2)
+                Text(model.status).font(.caption).foregroundStyle(.red).lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true).help(model.status)
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Button("Send", action: send).keyboardShortcut(.defaultAction)
