@@ -1,0 +1,46 @@
+import XCTest
+@testable import Kore
+
+final class RequestBuilderTests: XCTestCase {
+    private func json(_ data: Data) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    func testBodyShapeWithImage() throws {
+        let obj = try json(RequestBuilder.body(model: "claude-sonnet-5-5", text: "hi", pngBase64: "QUJD"))
+        XCTAssertEqual(obj["model"] as? String, "claude-sonnet-5-5")
+        XCTAssertEqual(obj["stream"] as? Bool, true)
+        XCTAssertNotNil(obj["max_tokens"] as? Int)
+        let messages = try XCTUnwrap(obj["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages[0]["role"] as? String, "user")
+        let content = try XCTUnwrap(messages[0]["content"] as? [[String: Any]])
+        XCTAssertEqual(content.count, 2)
+        XCTAssertEqual(content[0]["type"] as? String, "image")
+        let source = try XCTUnwrap(content[0]["source"] as? [String: Any])
+        XCTAssertEqual(source["type"] as? String, "base64")
+        XCTAssertEqual(source["media_type"] as? String, "image/png")
+        XCTAssertEqual(source["data"] as? String, "QUJD")
+        XCTAssertEqual(content[1]["type"] as? String, "text")
+        XCTAssertEqual(content[1]["text"] as? String, "hi")
+    }
+
+    func testBodyWithoutImageHasOnlyText() throws {
+        let obj = try json(RequestBuilder.body(model: "claude-opus-5-5", text: "hi", pngBase64: nil))
+        let content = try XCTUnwrap((obj["messages"] as? [[String: Any]])?[0]["content"] as? [[String: Any]])
+        XCTAssertEqual(content.map { $0["type"] as? String }, ["text"])
+    }
+
+    func testHeaders() {
+        let req = RequestBuilder.urlRequest(body: Data(), apiKey: "k")
+        XCTAssertEqual(req.url?.absoluteString, "https://api.anthropic.com/v1/messages")
+        XCTAssertEqual(req.httpMethod, "POST")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "x-api-key"), "k")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+    }
+
+    func testModelChoiceIds() {
+        XCTAssertEqual(ModelChoice.sonnet.rawValue, "claude-sonnet-5-5")
+        XCTAssertEqual(ModelChoice.opus.rawValue, "claude-opus-5-5")
+    }
+}
