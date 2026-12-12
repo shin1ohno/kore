@@ -12,13 +12,67 @@ final class CharacterView: NSView {
         return image
     }
 
-    var pose = CharacterPose.wait { didSet { if pose != oldValue { needsDisplay = true } } }
+    var pose = CharacterPose.wait {
+        didSet {
+            guard pose != oldValue else { return }
+            needsDisplay = true
+            act(CharacterActing.entry(pose, from: oldValue))
+        }
+    }
     var mirrored = false { didSet { if mirrored != oldValue { needsDisplay = true } } }
     var squash = 0.0 { didSet { if squash != oldValue { needsDisplay = true } } }
     var tilt = 0.0 { didSet { if tilt != oldValue { needsDisplay = true } } }
 
+    /// Off until an owner turns it on: then the character performs and keeps showing signs of life.
+    var isAnimated = false { didSet { if isAnimated != oldValue { act(nil) } } }
+    private var performance = CharacterShape.neutral { didSet { if performance != oldValue { needsDisplay = true } } }
+    private var blinking = false { didSet { if blinking != oldValue { needsDisplay = true } } }
+    private var acting: Task<Void, Never>?
+
+    /// Plays `gesture`, then carries on with what the pose does while idle.
+    func act(_ gesture: CharacterGesture?) {
+        acting?.cancel()
+        performance = .neutral
+        blinking = false
+        guard isAnimated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let idle = CharacterActing.idle(pose)
+        acting = Task { @MainActor [weak self] in
+            if let gesture { await self?.perform(gesture) }
+            guard let idle else { return }
+            var turn = 0
+            while !Task.isCancelled, self != nil {
+                try? await Task.sleep(nanoseconds: UInt64(idle.rest * 1_000_000_000))
+                if Task.isCancelled { return }
+                // Nothing to show while it cannot be seen, or once Reduce Motion is turned on.
+                guard self?.window?.occlusionState.contains(.visible) == true,
+                      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { continue }
+                turn += 1
+                if idle.blinks, turn % 2 == 1 {
+                    self?.blinking = true
+                    try? await Task.sleep(nanoseconds: 130_000_000)
+                    if Task.isCancelled { return }
+                    self?.blinking = false
+                } else {
+                    // Slow enough that half the frame rate looks the same.
+                    await self?.perform(idle.gesture, frame: 1.0 / 30)
+                }
+            }
+        }
+    }
+
+    private func perform(_ gesture: CharacterGesture, frame: Double = 1.0 / 60) async {
+        let start = ProcessInfo.processInfo.systemUptime
+        var t = 0.0
+        while t < 1, !Task.isCancelled {
+            performance = gesture.shape(at: t)
+            try? await Task.sleep(nanoseconds: UInt64(frame * 1_000_000_000))
+            t = (ProcessInfo.processInfo.systemUptime - start) / gesture.duration
+        }
+        if !Task.isCancelled { performance = .neutral }
+    }
+
     /// Room around the art for it to stretch and lean without being cut off, as a share of its size.
-    private static let margin = CGSize(width: 0.35, height: 0.5)
+    private static let margin = CGSize(width: 0.35, height: 0.75)
 
     /// The view's frame for art that rests in `art`.
     static func padded(_ art: CGRect) -> CGRect {
@@ -33,13 +87,14 @@ final class CharacterView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let image = Self.image(pose) else { return }
+        guard let image = Self.image(blinking && pose == .wait ? .blink : pose) else { return }
         let art = artRect
         // Squashes and leans about its feet, keeping the same volume.
         let shape = NSAffineTransform()
-        shape.translateX(by: art.midX, yBy: art.minY)
-        shape.rotate(byRadians: tilt)
-        shape.scaleX(by: (mirrored ? -1 : 1) * (1 + squash), yBy: 1 / (1 + squash))
+        shape.translateX(by: art.midX + performance.dx * art.width, yBy: art.minY + performance.dy * art.height)
+        shape.rotate(byRadians: tilt + performance.tilt)
+        let flat = squash + performance.squash
+        shape.scaleX(by: (mirrored ? -1 : 1) * (1 + flat), yBy: 1 / (1 + flat))
         shape.translateX(by: -art.midX, yBy: -art.minY)
         shape.concat()
         image.draw(in: art)
@@ -56,7 +111,6 @@ final class CharacterPerch {
     private let window: NSPanel
     private static let viewFrame = CharacterView.padded(CGRect(origin: .zero, size: size))
     private let view = CharacterView(frame: CGRect(origin: .zero, size: CharacterPerch.viewFrame.size))
-    private var pop: Task<Void, Never>?
     private var subscriptions: Set<AnyCancellable> = []
     private var timer: Task<Void, Never>?
     private var state: Exchange.State?
@@ -82,7 +136,8 @@ final class CharacterPerch {
         model.$draft
             .sink { [weak self] draft in
                 guard let self, !draft.isEmpty, self.view.pose == .sleep else { return }
-                self.changed(to: self.state)
+                // Picks up after the cheer: the answer it was for is old news.
+                self.changed(to: self.state, idle: CharacterMood.cheerSeconds)
             }
             .store(in: &subscriptions)
     }
@@ -91,43 +146,29 @@ final class CharacterPerch {
         let top = CGPoint(x: panel.frame.maxX - Self.size.width - 36, y: panel.frame.maxY - Self.overlap)
         window.setFrameOrigin(CGPoint(x: top.x + Self.viewFrame.minX, y: top.y + Self.viewFrame.minY))
         panel.addChildWindow(window, ordered: .above)
+        view.isAnimated = true
+        view.act(.drop)
     }
 
     func detach() {
+        view.isAnimated = false
         window.parent?.removeChildWindow(window)
         window.orderOut(nil)
     }
 
-    private func changed(to state: Exchange.State?) {
+    private func changed(to state: Exchange.State?, idle start: Double = 0) {
         self.state = state
         timer?.cancel()
-        show(CharacterMood.pose(state: state, idle: 0))
+        view.pose = CharacterMood.pose(state: state, idle: start)
         timer = Task { @MainActor [weak self] in
-            var waited = 0.0
-            for next in [CharacterMood.stretchSeconds, CharacterMood.sleepSeconds] {
+            var waited = start
+            for next in [CharacterMood.cheerSeconds, CharacterMood.stretchSeconds, CharacterMood.sleepSeconds]
+            where next > start {
                 try? await Task.sleep(nanoseconds: UInt64((next - waited) * 1_000_000_000))
                 if Task.isCancelled { return }
                 waited = next
-                self?.show(CharacterMood.pose(state: state, idle: next))
+                self?.view.pose = CharacterMood.pose(state: state, idle: next)
             }
-        }
-    }
-
-    /// Arms and legs come out, or go back in, with a squash that wobbles out.
-    private func show(_ pose: CharacterPose) {
-        let sprouts = CharacterMood.hasLimbs(pose) != CharacterMood.hasLimbs(view.pose)
-        view.pose = pose
-        guard sprouts, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        pop?.cancel()
-        pop = Task { @MainActor [weak self] in
-            let start = ProcessInfo.processInfo.systemUptime
-            var t = 0.0
-            while t < 0.5, !Task.isCancelled {
-                self?.view.squash = 0.3 * exp(-7 * t) * cos(20 * t)
-                try? await Task.sleep(nanoseconds: 16_000_000)
-                t = ProcessInfo.processInfo.systemUptime - start
-            }
-            if !Task.isCancelled { self?.view.squash = 0 }
         }
     }
 

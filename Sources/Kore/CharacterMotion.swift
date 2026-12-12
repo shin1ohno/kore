@@ -22,6 +22,8 @@ struct CharacterMotion {
     private(set) var isMoving = false
     private var velocity = CGVector.zero
     private var elapsed = 0.0
+    /// Seconds it has been nearly still, so that the dip after an overshoot does not count as a stop.
+    private var quiet = 0.0
     private let screen: CGRect
     /// Where it comes out from: the top of the screen, or the lower edge of the camera notch,
     /// which would otherwise hide the first beats. Everything above it is not visible.
@@ -61,9 +63,13 @@ struct CharacterMotion {
             }
         }
         let dx = position.x - old.x
-        isMoving = !reduceMotion && (elapsed < Self.diveEnd || speed > 60)
+        quiet = speed < 20 ? quiet + dt : 0
+        isMoving = !reduceMotion && (isArriving || speed > 60 || (isMoving && quiet < 0.1))
         if dx < -0.5 { facingLeft = true } else if dx > 0.5 { facingLeft = false }
     }
+
+    /// Still in the entrance, landing included.
+    var isArriving: Bool { !reduceMotion && elapsed < Self.entryDuration }
 
     private var speed: Double { hypot(velocity.dx, velocity.dy) }
 
@@ -75,6 +81,8 @@ struct CharacterMotion {
             let t = elapsed / Self.peekEnd
             position = CGPoint(x: screen.midX, y: ceiling + (peek - ceiling) * Self.easeOut(t))
             squash = 0
+            // A curious tilt of the head as it looks out.
+            tilt = 0.14 * sin(.pi * t)
         } else if elapsed < Self.gatherEnd {
             let t = Self.easeOut((elapsed - Self.peekEnd) / (Self.gatherEnd - Self.peekEnd))
             position = CGPoint(x: screen.midX, y: peek + (gathered - peek) * t)
@@ -126,7 +134,8 @@ struct CharacterMotion {
 
 /// Which pose the character takes on the answer panel.
 enum CharacterMood {
-    static let stretchSeconds = 4.0
+    static let cheerSeconds = 1.2
+    static let stretchSeconds = 5.0
     static let sleepSeconds = 60.0
 
     /// `idle` is how long the last answer has been in `state`.
@@ -134,6 +143,7 @@ enum CharacterMood {
         switch state {
         case .streaming: return .think
         case .failed, .refused: return .oops
+        case .done where idle < cheerSeconds: return .done
         case .done where idle < stretchSeconds: return .stretch
         case .done, .stopped, nil: return idle < sleepSeconds ? .wait : .sleep
         }
@@ -142,7 +152,7 @@ enum CharacterMood {
     /// The bean it is while following or waiting; arms and legs come out to do something.
     static func hasLimbs(_ pose: CharacterPose) -> Bool {
         switch pose {
-        case .wait, .point, .hide: return false
+        case .wait, .blink, .point, .hide: return false
         case .think, .done, .oops, .stretch, .sleep: return true
         }
     }

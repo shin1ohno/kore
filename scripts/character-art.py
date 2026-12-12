@@ -63,6 +63,8 @@ def face(kind, cx, cy):
                 mark([(cx - 18, m - 4), (cx - 10, m - 12), (cx - 2, m - 4), (cx - 10, m + 4), (cx - 18, m - 4)])]
     if kind == "think":
         return [dot(left + 10, cy - 12), dot(right + 10, cy - 13), mark([(cx - 4, m), (cx + 16, m - 2)])]
+    if kind == "blink":
+        return [mark([(left - 9, cy), (left + 9, cy)]), mark([(right - 9, cy), (right + 9, cy)])]
     if kind == "done":
         return [arc(left, cy + 4), arc(right, cy + 4), mark([(cx - 18, m - 4), (cx, m + 10), (cx + 18, m - 5)])]
     if kind == "oops":
@@ -152,6 +154,7 @@ LYING = "2 -93 336 298"
 
 POSES = {
     "wait": svg(bean("wait"), SITTING),
+    "blink": svg(bean("blink"), SITTING),
     "point": svg(bean("point"), SITTING),
     "hide": svg(bean("hide"), SITTING),
     "think": svg(sitting("think"), SITTING),

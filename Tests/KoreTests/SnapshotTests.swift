@@ -38,10 +38,10 @@ final class SnapshotTests: XCTestCase {
         overlay.place(character: .point, motion: resting, mirrored: false)
         try write(overlay, to: "\(dir)/overlay.png")
 
-        let sheet = NSView(frame: CGRect(x: 0, y: 0, width: 640, height: 260))
+        let sheet = NSView(frame: CGRect(x: 0, y: 0, width: 640, height: 380))
         for (index, pose) in CharacterPose.allCases.enumerated() {
             let view = CharacterView(frame: CharacterView.padded(
-                CGRect(x: (index % 4) * 160 + 28, y: 140 - (index / 4) * 120, width: 104, height: 92)))
+                CGRect(x: (index % 4) * 160 + 28, y: 260 - (index / 4) * 120, width: 104, height: 92)))
             view.pose = pose
             sheet.addSubview(view)
         }
