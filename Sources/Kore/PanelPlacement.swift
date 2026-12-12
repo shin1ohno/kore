@@ -37,6 +37,17 @@ enum PanelPlacement {
         return Result(frame: fallback, connector: nil)
     }
 
+    /// The line for a panel the user has dragged: which side it is on now.
+    static func connector(anchor: CGRect, panel: CGRect) -> Connector? {
+        let side: Side
+        if panel.maxY <= anchor.minY { side = .below }
+        else if panel.minY >= anchor.maxY { side = .above }
+        else if panel.minX >= anchor.maxX { side = .right }
+        else if panel.maxX <= anchor.minX { side = .left }
+        else { return nil }
+        return connector(side, anchor: anchor, panel: panel)
+    }
+
     private static func candidate(_ side: Side, anchor: CGRect, size: CGSize) -> CGRect {
         let origin: CGPoint
         switch side {

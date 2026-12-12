@@ -13,6 +13,8 @@ struct ElementSnapshot: Equatable {
     var frame: CGRect
     /// Owning process, used for the app icon.
     var pid: Int32 = 0
+    /// Password fields inside the element, blanked in the screenshot. Nil means no screenshot.
+    var maskedFrames: [CGRect]? = []
 
     var isSecure: Bool { SecureFieldRule.isExcluded(role: role, subrole: subrole) }
 }

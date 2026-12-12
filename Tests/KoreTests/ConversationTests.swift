@@ -85,6 +85,20 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("q2"))
     }
 
+    func testMaskRectsAreInBitmapCoordinates() {
+        let region = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let rects = Capture.maskRects([CGRect(x: 110, y: 110, width: 20, height: 10),
+                                       CGRect(x: 900, y: 900, width: 5, height: 5)],
+                                      region: region, width: 400, height: 200)
+        XCTAssertEqual(rects, [CGRect(x: 16, y: 156, width: 48, height: 28)])
+    }
+
+    func testPreviewSaysWhenNoImageCanBeSent() {
+        var unverifiable = snap
+        unverifiable.maskedFrames = nil
+        XCTAssertTrue(ContextFormatter.previewRows(unverifiable, hasImage: false).contains { $0.text.hasPrefix("送りません") })
+    }
+
     func testPreviewRowsCoverEverySentLine() {
         let full = ElementSnapshot(appName: "A", role: "AXRow", title: "t", value: "v", selectedText: "s", frame: .zero)
         let rows = ContextFormatter.previewRows(full, hasImage: true)

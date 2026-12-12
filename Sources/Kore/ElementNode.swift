@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// One accessibility element. A protocol so the reading and navigation rules run without a real app.
 protocol ElementNode {
@@ -34,9 +35,36 @@ enum ElementReader {
 
     /// A password field, or something inside one (some apps expose an editor within the field).
     static func isSecret<Node: ElementNode>(_ node: Node) -> Bool {
-        if SecureFieldRule.isExcluded(role: node.role, subrole: node.subrole) { return true }
-        guard let parent = node.parent else { return false }
-        return SecureFieldRule.isExcluded(role: parent.role, subrole: parent.subrole)
+        var current: Node? = node
+        for _ in 0..<4 {
+            guard let checked = current else { return false }
+            if SecureFieldRule.isExcluded(role: checked.role, subrole: checked.subrole) { return true }
+            current = checked.parent
+        }
+        return false
+    }
+
+    /// Frames of the password fields inside `root`, to blank out of its screenshot.
+    /// Nil when that cannot be established, so no image may be sent. Reads roles only.
+    static func secretFrames<Node: ElementNode>(in root: Node, limit: Int = 3000,
+                                                deadline: Date = Date().addingTimeInterval(1)) -> [CGRect]? {
+        var queue = [root]
+        var next = 0
+        var frames: [CGRect] = []
+        while next < queue.count {
+            if queue.count > limit || Date() > deadline { return nil }
+            let node = queue[next]
+            next += 1
+            let role = node.role
+            // An unreadable role could be a password field: blank it too.
+            if role == nil || SecureFieldRule.isExcluded(role: role, subrole: node.subrole) {
+                guard let frame = node.frame else { return nil }
+                frames.append(frame)
+            } else {
+                queue.append(contentsOf: node.children)
+            }
+        }
+        return frames
     }
 }
 
@@ -55,6 +83,9 @@ struct ElementNavigator<Node: ElementNode> {
     }
 
     var result: ProbeResult { ElementReader.describe(current, appName: appName, pid: pid) }
+
+    /// See `ElementReader.secretFrames`.
+    func secretFrames() -> [CGRect]? { ElementReader.secretFrames(in: current) }
 
     /// Stops below the application element: a whole app is not something to point at.
     mutating func up() -> ProbeResult? {

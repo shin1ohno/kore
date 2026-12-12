@@ -68,6 +68,23 @@ final class ElementNodeTests: XCTestCase {
         _ = window
     }
 
+    func testDeepChildOfAPasswordFieldIsSecret() {
+        let leaf = FakeNode("AXStaticText")
+        let field = FakeNode("AXSecureTextField", children: [FakeNode("AXGroup", children: [leaf])])
+        XCTAssertTrue(ElementReader.isSecret(leaf))
+        XCTAssertEqual(leaf.textReads, 0)
+        _ = field
+    }
+
+    func testPasswordFieldsInsideAContainerAreFoundWithoutReadingText() {
+        let field = FakeNode("AXSecureTextField", frame: CGRect(x: 10, y: 20, width: 30, height: 10))
+        let form = FakeNode("AXGroup", children: [FakeNode("AXGroup", children: [field])])
+        XCTAssertEqual(ElementReader.secretFrames(in: form), [field.frame!])
+        XCTAssertEqual(field.textReads, 0)
+        XCTAssertNil(ElementReader.secretFrames(in: form, limit: 2))
+        XCTAssertNil(ElementReader.secretFrames(in: form, deadline: .distantPast))
+    }
+
     func testUpStopsBelowTheApplicationAndDownReturnsTheSameWay() {
         let button = FakeNode("AXButton", frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         let row = FakeNode("AXRow", children: [button])

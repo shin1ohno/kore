@@ -78,7 +78,8 @@ struct AXNode: ElementNode {
 
     var children: [AXNode] {
         let list = copy(kAXChildrenAttribute) as? [AXUIElement] ?? []
-        return list.prefix(500).map { AXNode(element: $0) }
+        // More than the search limit, so a cut-off list is never mistaken for a complete one.
+        return list.prefix(3001).map { AXNode(element: $0) }
     }
 
     private func copy(_ attribute: String) -> CFTypeRef? {
