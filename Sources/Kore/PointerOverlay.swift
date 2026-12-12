@@ -21,6 +21,9 @@ final class PointerOverlay {
     private var keyboardAnchor: CGPoint?
     /// Mouse jitter below this distance does not undo a keyboard selection.
     private let jitter: CGFloat = 4
+    private var motion: CharacterMotion?
+    private var ticker: Timer?
+    private var lastTick = 0.0
 
     func show() {
         close()
@@ -50,9 +53,13 @@ final class PointerOverlay {
         keyPanel?.makeKeyAndOrderFront(nil)
         if let keyPanel, let view = keyPanel.contentView { keyPanel.makeFirstResponder(view) }
         refresh()
+        startCharacter()
     }
 
     func close() {
+        ticker?.invalidate()
+        ticker = nil
+        motion = nil
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         views.removeAll()
@@ -62,6 +69,49 @@ final class PointerOverlay {
     }
 
     private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
+
+    private func screenFrame(at point: CGPoint) -> CGRect {
+        (NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main)?.frame ?? .zero
+    }
+
+    /// The character runs in from the top of the screen, then trails the pointer.
+    private func startCharacter() {
+        let mouse = NSEvent.mouseLocation
+        let screen = screenFrame(at: mouse)
+        motion = CharacterMotion(screen: screen, target: CharacterMotion.target(pointer: mouse, screen: screen),
+                                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        lastTick = ProcessInfo.processInfo.systemUptime
+        let ticker = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(ticker, forMode: .common)
+        self.ticker = ticker
+        tick()
+    }
+
+    private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = min(0.05, now - lastTick)
+        lastTick = now
+        let mouse = NSEvent.mouseLocation
+        motion?.step(dt, target: CharacterMotion.target(pointer: mouse, screen: screenFrame(at: mouse)))
+        guard let motion else { return }
+        let pose: CharacterPose
+        var mirrored: Bool
+        if motion.isMoving {
+            pose = Int(now / 0.12) % 2 == 0 ? .hopLow : .hopHigh
+            mirrored = motion.facingLeft
+        } else {
+            switch current {
+            case .element: pose = .point
+            case .secure: pose = .hide
+            case .none: pose = .wait
+            }
+            // Its pointed corner is on the left; turn it round when the pointer is on the right.
+            mirrored = motion.position.x < mouse.x
+        }
+        views.forEach { $0.place(character: pose, frame: motion.frame, mirrored: mirrored) }
+    }
 
     /// Global AX point (top-left origin of the primary display) for the mouse position.
     private func axPoint() -> CGPoint {
@@ -124,6 +174,27 @@ final class OverlayView: NSView {
     private var result = ProbeResult.none
     private var mouse = CGPoint.zero
     private var primaryHeight: CGFloat = 0
+    private let character = CharacterView(frame: .zero)
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // A layer of its own lets the character move without redrawing the overlay.
+        wantsLayer = true
+        character.wantsLayer = true
+        character.isHidden = true
+        addSubview(character)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// `frame` is in global AppKit coordinates.
+    func place(character pose: CharacterPose, frame: CGRect, mirrored: Bool) {
+        let origin = window?.frame.origin ?? .zero
+        character.frame = frame.offsetBy(dx: -origin.x, dy: -origin.y)
+        character.pose = pose
+        character.mirrored = mirrored
+        character.isHidden = false
+    }
 
     /// `mouse` and the window frame are global AppKit coordinates.
     func show(_ result: ProbeResult, mouse: CGPoint, primaryHeight: CGFloat) {

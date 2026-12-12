@@ -55,6 +55,7 @@ final class ConversationController {
     private let anchor: CGRect
     private let screen: CGRect
     private let highlight = HighlightWindow()
+    private lazy var perch = CharacterPerch(model: model)
     private var panel: KorePanel?
     private var moveObserver: NSObjectProtocol?
     private var task: Task<Void, Never>?
@@ -108,10 +109,12 @@ final class ConversationController {
     /// Out of the way while the user points at something else.
     func setHidden(_ hidden: Bool) {
         if hidden {
+            if isAnswering { perch.detach() }
             panel?.orderOut(nil)
             highlight.hide()
         } else if let panel {
             panel.makeKeyAndOrderFront(nil)
+            if isAnswering { perch.attach(to: panel) }
             redrawConnector()
         }
     }
@@ -122,7 +125,7 @@ final class ConversationController {
         guard !question.isEmpty, let id = model.conversation.ask(question, model: model.model) else { return }
         model.draft = ""
         if isFirst {
-            let height = min(620, screen.height - 2 * PanelPlacement.margin)
+            let height = min(620, screen.height - 2 * PanelPlacement.margin - CharacterPerch.size.height)
             present(AnswerView(model: model), size: CGSize(width: 420, height: height),
                     order: [.right, .left, .below, .above])
         }
@@ -168,7 +171,11 @@ final class ConversationController {
         }
     }
 
+    /// The answer panel, as opposed to the input panel, has the character on it.
+    private var isAnswering: Bool { !model.conversation.exchanges.isEmpty }
+
     private func removePanel() {
+        if isAnswering { perch.detach() }
         if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
         moveObserver = nil
         panel?.orderOut(nil)
@@ -190,7 +197,9 @@ final class ConversationController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = host
         panel.onCancel = { [weak self] in self?.close() }
-        let placed = PanelPlacement.place(anchor: anchor, size: size, screen: screen, order: order)
+        var room = screen
+        if isAnswering { room.size.height -= CharacterPerch.size.height }
+        let placed = PanelPlacement.place(anchor: anchor, size: size, screen: room, order: order)
         panel.setFrame(placed.frame, display: false)
         self.panel = panel
         if highlightActive { highlight.show(anchor: anchor, connector: placed.connector, on: fullScreen()) }
@@ -200,6 +209,7 @@ final class ConversationController {
             MainActor.assumeIsolated { self?.redrawConnector() }
         }
         panel.makeKeyAndOrderFront(nil)
+        if isAnswering { perch.attach(to: panel) }
         NSApp.activate(ignoringOtherApps: true)
     }
 
