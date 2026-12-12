@@ -59,6 +59,7 @@ final class ConversationController {
     private lazy var perch = CharacterPerch(model: model)
     private var panel: KorePanel?
     private var moveObserver: NSObjectProtocol?
+    private var activeObservers: [NSObjectProtocol] = []
     private var task: Task<Void, Never>?
     private var streamingID: UUID?
     /// False once another element has been pointed at.
@@ -84,6 +85,17 @@ final class ConversationController {
             self?.model.useForThisPanel($0)
             self?.retry(with: $0)
         }
+        // The brackets mark a place in another app, which may have changed once the user goes there.
+        activeObservers = [
+            (NSApplication.didResignActiveNotification, false),
+            (NSApplication.didBecomeActiveNotification, true),
+        ].map { name, active in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if active { self?.redrawConnector() } else { self?.highlight.hide() }
+                }
+            }
+        }
         model.close = { [weak self] in self?.close() }
         model.setAPIKey = { [weak self] in
             guard let self, APIKeyPrompt.run() else { return }
@@ -102,6 +114,8 @@ final class ConversationController {
         endClaudeCode()
         removePanel()
         highlight.hide()
+        activeObservers.forEach(NotificationCenter.default.removeObserver)
+        activeObservers = []
     }
 
     /// Keeps a pinned answer on screen once the user points at something else.
@@ -233,7 +247,8 @@ final class ConversationController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
+        // A panel hides with its app by default; the chat stays until it is closed.
+        panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = host
@@ -262,7 +277,7 @@ final class ConversationController {
     }
 
     private func redrawConnector() {
-        guard let panel, highlightActive else { return }
+        guard let panel, panel.isVisible, highlightActive else { return }
         highlight.show(anchor: anchor, connector: PanelPlacement.connector(anchor: anchor, panel: panel.frame),
                        on: fullScreen())
     }
