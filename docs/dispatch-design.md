@@ -38,6 +38,8 @@ claude -p --session-id <uuid> --output-format stream-json --verbose \
 | `model` / `folder` | モデルと作業フォルダ（任意） |
 | `webSearch` / `webFetch` / `readFolder` | 許可する範囲。書き換えとコマンド実行は項目を持たない |
 
+新しいテンプレートの既定は、`webSearch` と `readFolder` がオン、`webFetch` がオフです。`folder` が未指定なら、読めるのはジョブのフォルダだけです。
+
 差し込みは `{アプリ名}` `{要素名}` `{要素の文字}` `{追加の指示}` `{画像}`（`shot.png` のパスになる）です。
 差し込みは 1 回だけ行い、差し込んだ値の中の `{…}` は展開しません。
 最初から「原因を調べる」「仕様を確認」「英語で要約」の 3 本を入れます。
@@ -63,7 +65,7 @@ claude -p --session-id <uuid> --output-format stream-json --verbose \
 2. `claude` の場所の解決（`~/.local/bin/claude` など。GUI アプリは shell の `PATH` を引き継がない）。
 3. `stream-json` の結果イベントの形。
 4. `claude://cowork/new` の `file` に画像を渡せるか。フォルダの確認ダイアログの有無。
-5. 上の権限の制限を Mac で再確認する（symlink 経由の Read、`--add-dir` の外の Read を含む）。
+5. 上の権限の制限を Mac で再確認する（`--add-dir` の中の Read が通ること、外の Read と symlink 経由の Read が拒否されること）。
 6. 独立した敵対的レビュー（権限の制限と、資料の区切りの両方）。
 
 仕事用の Mac では、画面の内容がその Mac の Claude Code のアカウントに送られます。
