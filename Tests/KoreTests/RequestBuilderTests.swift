@@ -10,7 +10,10 @@ final class RequestBuilderTests: XCTestCase {
         let obj = try json(RequestBuilder.body(model: "claude-sonnet-5-5", text: "hi", pngBase64: "QUJD"))
         XCTAssertEqual(obj["model"] as? String, "claude-sonnet-5-5")
         XCTAssertEqual(obj["stream"] as? Bool, true)
-        XCTAssertNotNil(obj["max_tokens"] as? Int)
+        XCTAssertEqual(obj["max_tokens"] as? Int, 8192)
+        XCTAssertEqual((obj["output_config"] as? [String: Any])?["effort"] as? String, "low")
+        XCTAssertEqual(obj["fallbacks"] as? String, "default")
+        for banned in ["temperature", "top_p", "top_k", "thinking"] { XCTAssertNil(obj[banned], banned) }
         let messages = try XCTUnwrap(obj["messages"] as? [[String: Any]])
         XCTAssertEqual(messages.count, 1)
         XCTAssertEqual(messages[0]["role"] as? String, "user")
@@ -36,7 +39,8 @@ final class RequestBuilderTests: XCTestCase {
         XCTAssertEqual(req.url?.absoluteString, "https://api.anthropic.com/v1/messages")
         XCTAssertEqual(req.httpMethod, "POST")
         XCTAssertEqual(req.value(forHTTPHeaderField: "x-api-key"), "k")
-        XCTAssertEqual(req.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "anthropic-version"), "2026-10-21")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "anthropic-beta"), "server-side-fallback-2026-07-01")
     }
 
     func testModelChoiceIds() {
