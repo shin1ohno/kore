@@ -14,11 +14,11 @@ enum ClaudeError: LocalizedError {
     }
 }
 
-/// Streams a Messages API answer as text chunks.
+/// Streams a Messages API answer.
 struct ClaudeClient {
     var session: URLSession = .shared
 
-    func stream(body: Data, apiKey: String) -> AsyncThrowingStream<String, Error> {
+    func stream(body: Data, apiKey: String) -> AsyncThrowingStream<AnswerChunk, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -30,10 +30,10 @@ struct ClaudeClient {
                     }
                     for try await line in bytes.lines {
                         switch SSEParser.parse(line: line) {
-                        case .text(let t): continuation.yield(t)
+                        case .text(let t): continuation.yield(.append(t))
                         case .stop(let reason):
-                            if reason == "refusal" { continuation.yield("\n\n[Claude declined this request.]") }
-                            if reason == "max_tokens" { continuation.yield("\n\n[Answer truncated at the token limit.]") }
+                            if reason == "refusal" { continuation.yield(.refused) }
+                            if reason == "max_tokens" { continuation.yield(.notice("回答が長さの上限で切れました。")) }
                         case .error(_, let message): throw ClaudeError.api(message)
                         case nil: break
                         }

@@ -17,14 +17,36 @@ enum ModelChoice: String, CaseIterable {
         }
     }
 
-    var title: String {
+    var name: String {
         switch self {
-        case .sonnet: return "Claude Sonnet 5.5 (default)"
+        case .sonnet: return "Claude Sonnet 5.5"
         case .opus: return "Claude Opus 5.5"
-        case .appleOnDevice: return "Apple on-device (stays on this Mac)"
-        case .applePCC: return "Apple Private Cloud Compute (sent to Apple)"
+        case .appleOnDevice: return "Apple オンデバイス"
+        case .applePCC: return "Apple Private Cloud Compute"
         }
     }
+
+    /// Where the pointed-at content goes, shown next to the model in the menu.
+    var destination: String {
+        switch self {
+        case .sonnet: return "Anthropic に送る"
+        case .opus: return "Anthropic に送る。じっくり考える"
+        case .appleOnDevice: return "この Mac の外に出ない"
+        case .applePCC: return "Apple に送る"
+        }
+    }
+
+    /// One line shown before sending.
+    func sendNotice(hasImage: Bool) -> String {
+        let what = hasImage ? "画像と文字" : "文字"
+        switch self {
+        case .sonnet, .opus: return "\(what)を Anthropic に送ります"
+        case .appleOnDevice: return "\(what)はこの Mac の外に出ません"
+        case .applePCC: return "\(what)を Apple に送ります"
+        }
+    }
+
+    var title: String { "\(name)（\(destination)）" }
 
     /// Choices this Mac can run. Apple's models need macOS 27.2 and the FoundationModels SDK.
     static var available: [ModelChoice] {

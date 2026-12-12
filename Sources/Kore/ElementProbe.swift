@@ -28,8 +28,8 @@ enum ElementProbe {
         return nil
     }
 
-    /// Returns nil when nothing is found or the element is excluded (password fields).
-    static func snapshot(at point: CGPoint) -> ElementSnapshot? {
+    /// The element under `point` with its owning app, or nil when nothing is there.
+    static func node(at point: CGPoint) -> (node: AXNode, appName: String, pid: pid_t)? {
         guard let pid = ownerPID(at: point) else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
@@ -41,35 +41,51 @@ enum ElementProbe {
         var found: AXUIElement?
         guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &found) == .success,
               let el = found else { return nil }
-
-        let role = string(el, kAXRoleAttribute)
-        let subrole = string(el, kAXSubroleAttribute)
-        if SecureFieldRule.isExcluded(role: role, subrole: subrole) { return nil }
-
-        let title = string(el, kAXTitleAttribute) ?? string(el, kAXDescriptionAttribute)
-            ?? string(el, kAXPlaceholderValueAttribute)
         let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "App"
-        return ElementSnapshot(
-            appName: name, role: role, subrole: subrole, title: title,
-            value: string(el, kAXValueAttribute),
-            selectedText: string(el, kAXSelectedTextAttribute),
-            frame: frame(el) ?? .zero)
+        return (AXNode(element: el), name, pid)
     }
 
-    private static func string(_ el: AXUIElement, _ attr: String) -> String? {
-        var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success else { return nil }
-        return v as? String
+    static func probe(at point: CGPoint) -> ProbeResult {
+        guard let hit = node(at: point) else { return .none }
+        return ElementReader.describe(hit.node, appName: hit.appName, pid: hit.pid)
     }
+}
 
-    private static func frame(_ el: AXUIElement) -> CGRect? {
-        var p: CFTypeRef?, s: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
-              AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &s) == .success,
-              let pv = p, let sv = s else { return nil }
+/// `ElementNode` backed by the Accessibility API.
+struct AXNode: ElementNode {
+    let element: AXUIElement
+
+    var role: String? { string(kAXRoleAttribute) }
+    var subrole: String? { string(kAXSubroleAttribute) }
+    var title: String? {
+        string(kAXTitleAttribute) ?? string(kAXDescriptionAttribute) ?? string(kAXPlaceholderValueAttribute)
+    }
+    var value: String? { string(kAXValueAttribute) }
+    var selectedText: String? { string(kAXSelectedTextAttribute) }
+
+    var frame: CGRect? {
+        guard let pv = copy(kAXPositionAttribute), let sv = copy(kAXSizeAttribute) else { return nil }
         var origin = CGPoint.zero, size = CGSize.zero
         guard AXValueGetValue(pv as! AXValue, .cgPoint, &origin),
               AXValueGetValue(sv as! AXValue, .cgSize, &size) else { return nil }
         return CGRect(origin: origin, size: size)
     }
+
+    var parent: AXNode? {
+        guard let v = copy(kAXParentAttribute), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return AXNode(element: v as! AXUIElement)
+    }
+
+    var children: [AXNode] {
+        let list = copy(kAXChildrenAttribute) as? [AXUIElement] ?? []
+        return list.prefix(500).map { AXNode(element: $0) }
+    }
+
+    private func copy(_ attribute: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &v) == .success else { return nil }
+        return v
+    }
+
+    private func string(_ attribute: String) -> String? { copy(attribute) as? String }
 }

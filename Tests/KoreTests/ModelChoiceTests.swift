@@ -32,7 +32,9 @@ final class ModelChoiceTests: XCTestCase {
     }
 
     func testPrivateCloudTitleSaysDataLeavesTheMac() {
-        XCTAssertTrue(ModelChoice.applePCC.title.contains("sent to Apple"))
-        XCTAssertTrue(ModelChoice.appleOnDevice.title.contains("stays on this Mac"))
+        XCTAssertTrue(ModelChoice.applePCC.title.contains("Apple に送る"))
+        XCTAssertTrue(ModelChoice.appleOnDevice.title.contains("この Mac の外に出ない"))
+        XCTAssertEqual(ModelChoice.sonnet.sendNotice(hasImage: true), "画像と文字を Anthropic に送ります")
+        XCTAssertEqual(ModelChoice.appleOnDevice.sendNotice(hasImage: false), "文字はこの Mac の外に出ません")
     }
 }

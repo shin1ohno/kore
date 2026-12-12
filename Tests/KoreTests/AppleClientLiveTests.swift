@@ -32,6 +32,7 @@ final class AppleClientLiveTests: XCTestCase {
             case .append(let t): answer += t; chunks += 1
             case .replace(let t): answer = t; chunks += 1
             case .notice: break
+            case .refused: XCTFail("the model declined")
             }
         }
         XCTAssertTrue(answer.lowercased().contains("red"), "answer was: \(answer)")

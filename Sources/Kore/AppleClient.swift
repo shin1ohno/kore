@@ -127,6 +127,8 @@ struct AppleClient {
         } catch is CancellationError {
             throw CancellationError()
         } catch where image != nil {
+            // Drop whatever the failed attempt had already shown.
+            continuation.yield(.replace(""))
             continuation.yield(.notice("The image could not be sent to this model; answered from text only."))
             try await stream(model: model, text: text, image: nil, continuation: continuation)
         }
