@@ -5,50 +5,83 @@ private final class OverlayPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Full-screen transparent overlay: follows the mouse, outlines the element under it,
-/// click confirms, Esc cancels.
+/// One transparent overlay per display (a single window cannot span displays when
+/// "Displays have separate Spaces" is on). It follows the mouse, outlines the element
+/// under it, click confirms, Esc cancels.
 @MainActor
 final class PointerOverlay {
     var onConfirm: ((ElementSnapshot) -> Void)?
     var onCancel: (() -> Void)?
 
-    private var panel: NSPanel?
-    private var view: OverlayView?
+    private var panels: [NSPanel] = []
+    private var views: [OverlayView] = []
+    private var current: ElementSnapshot? {
+        didSet { views.forEach { $0.current = current } }
+    }
 
     func show() {
-        let union = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
-        let panel = OverlayPanel(contentRect: union, styleMask: [.borderless, .nonactivatingPanel],
-                                 backing: .buffered, defer: false)
-        panel.level = .screenSaver
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.acceptsMouseMovedEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        let view = OverlayView(frame: CGRect(origin: .zero, size: union.size))
-        view.onConfirm = { [weak self] snap in self?.close(); self?.onConfirm?(snap) }
-        view.onCancel = { [weak self] in self?.close(); self?.onCancel?() }
-        panel.contentView = view
-        self.panel = panel
-        self.view = view
-        panel.setFrame(union, display: true)
-        panel.makeKeyAndOrderFront(nil)
+        close()
+        for screen in NSScreen.screens {
+            let panel = OverlayPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                     backing: .buffered, defer: false, screen: screen)
+            panel.level = .screenSaver
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.acceptsMouseMovedEvents = true
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            let view = OverlayView(frame: CGRect(origin: .zero, size: screen.frame.size))
+            view.onMove = { [weak self] in self?.refresh() }
+            view.onClick = { [weak self] in self?.confirm() }
+            view.onCancel = { [weak self] in self?.close(); self?.onCancel?() }
+            panel.contentView = view
+            panel.setFrame(screen.frame, display: true)
+            panels.append(panel)
+            views.append(view)
+        }
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeFirstResponder(view)
-        view.refresh()
+        let mouse = NSEvent.mouseLocation
+        let keyPanel = panels.first { $0.frame.contains(mouse) } ?? panels.first
+        for panel in panels where panel !== keyPanel { panel.orderFrontRegardless() }
+        keyPanel?.makeKeyAndOrderFront(nil)
+        if let keyPanel, let view = keyPanel.contentView { keyPanel.makeFirstResponder(view) }
+        refresh()
     }
 
     func close() {
-        panel?.orderOut(nil)
-        panel = nil
-        view = nil
+        panels.forEach { $0.orderOut(nil) }
+        panels.removeAll()
+        views.removeAll()
+        current = nil
+    }
+
+    /// Global AX point (top-left origin of the primary display) for the mouse position.
+    private func axPoint() -> CGPoint {
+        let ns = NSEvent.mouseLocation
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        return CGPoint(x: ns.x, y: primaryHeight - ns.y)
+    }
+
+    private func refresh() {
+        current = ElementProbe.snapshot(at: axPoint())
+    }
+
+    private func confirm() {
+        refresh()
+        if let snap = current {
+            close()
+            onConfirm?(snap)
+        } else {
+            NSSound.beep()
+        }
     }
 }
 
 private final class OverlayView: NSView {
-    var onConfirm: ((ElementSnapshot) -> Void)?
+    var onMove: (() -> Void)?
+    var onClick: (() -> Void)?
     var onCancel: (() -> Void)?
-    private var current: ElementSnapshot?
+    var current: ElementSnapshot? { didSet { needsDisplay = true } }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -59,23 +92,8 @@ private final class OverlayView: NSView {
                                        owner: self, userInfo: nil))
     }
 
-    /// Global AX point (top-left origin) for the current mouse position.
-    private func axPoint() -> CGPoint {
-        let ns = NSEvent.mouseLocation
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        return CGPoint(x: ns.x, y: primaryHeight - ns.y)
-    }
-
-    func refresh() {
-        current = ElementProbe.snapshot(at: axPoint())
-        needsDisplay = true
-    }
-
-    override func mouseMoved(with event: NSEvent) { refresh() }
-    override func mouseDown(with event: NSEvent) {
-        refresh()
-        if let current { onConfirm?(current) } else { NSSound.beep() }
-    }
+    override func mouseMoved(with event: NSEvent) { onMove?() }
+    override func mouseDown(with event: NSEvent) { onClick?() }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) }
     }
@@ -89,6 +107,7 @@ private final class OverlayView: NSView {
         let globalNS = CGRect(x: snap.frame.minX, y: primaryHeight - snap.frame.maxY,
                               width: snap.frame.width, height: snap.frame.height)
         let rect = globalNS.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+        guard rect.intersects(bounds) else { return }
 
         NSColor.systemBlue.withAlphaComponent(0.15).setFill()
         rect.fill()
