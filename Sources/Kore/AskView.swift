@@ -20,6 +20,7 @@ struct PanelBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .foregroundStyle(.white)
+            .background(DragHandle())
             .background(RoundedRectangle(cornerRadius: 18).fill(Theme.panel.ui))
             .environment(\.colorScheme, .dark)
     }
