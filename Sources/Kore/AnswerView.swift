@@ -127,7 +127,7 @@ struct ExchangeView: View {
             }
             if !exchange.notice.isEmpty { note(exchange.notice) }
             switch exchange.state {
-            case .streaming: note("書いています…")
+            case .streaming: note(exchange.activity.isEmpty ? "書いています…" : exchange.activity)
             case .stopped: note("止めました。")
             case .refused: note("この依頼には答えられないと返されました。")
             case .failed(let failure): card(failure)

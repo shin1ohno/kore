@@ -21,6 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var onboarding = Onboarding()
     private var recorder: HotKeyRecorder?
 
+    func applicationWillTerminate(_ notification: Notification) {
+        ClaudeCodeSession.terminateAll()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildEditMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -56,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateTitle() {
-        statusItem?.button?.title = hotKey == nil ? "これ (!)" : "これ"
+        statusItem?.button?.title = hotKey == nil ? "Kore (!)" : "Kore"
     }
 
     /// Rebuilt each time it opens, so the model and shortcut shown are current.

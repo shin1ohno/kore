@@ -1,10 +1,11 @@
 import Foundation
 
-enum Provider { case claude, apple }
+enum Provider { case claude, claudeCode, apple }
 
 enum ModelChoice: String, CaseIterable {
     case sonnet = "claude-sonnet-5-5"
     case opus = "claude-opus-5-5"
+    case claudeCode = "claude-code"
     case appleOnDevice = "apple-on-device"
     case applePCC = "apple-private-cloud"
 
@@ -13,6 +14,7 @@ enum ModelChoice: String, CaseIterable {
     var provider: Provider {
         switch self {
         case .sonnet, .opus: return .claude
+        case .claudeCode: return .claudeCode
         case .appleOnDevice, .applePCC: return .apple
         }
     }
@@ -21,6 +23,7 @@ enum ModelChoice: String, CaseIterable {
         switch self {
         case .sonnet: return "Claude Sonnet 5.5"
         case .opus: return "Claude Opus 5.5"
+        case .claudeCode: return "Claude Code"
         case .appleOnDevice: return "Apple オンデバイス"
         case .applePCC: return "Apple Private Cloud Compute"
         }
@@ -31,6 +34,7 @@ enum ModelChoice: String, CaseIterable {
         switch self {
         case .sonnet: return "Anthropic に送る"
         case .opus: return "Anthropic に送る。じっくり考える"
+        case .claudeCode: return "接続ツールも使う"
         case .appleOnDevice: return "この Mac の外に出ない"
         case .applePCC: return "Apple に送る"
         }
@@ -41,6 +45,7 @@ enum ModelChoice: String, CaseIterable {
         let what = hasImage ? "画像と文字" : "文字"
         switch self {
         case .sonnet, .opus: return "\(what)を Anthropic に送ります"
+        case .claudeCode: return "\(what)を Claude Code に渡します。接続ツールやコマンドを使うことがあります"
         case .appleOnDevice: return "\(what)はこの Mac の外に出ません"
         case .applePCC: return "\(what)を Apple に送ります"
         }
@@ -50,7 +55,13 @@ enum ModelChoice: String, CaseIterable {
 
     /// Choices this Mac can run. Apple's models need macOS 27.2 and the FoundationModels SDK.
     static var available: [ModelChoice] {
-        allCases.filter { $0.provider == .claude || AppleClient.isSupported }
+        allCases.filter {
+            switch $0.provider {
+            case .claude: return true
+            case .claudeCode: return ClaudeCodeCommand.isInstalled
+            case .apple: return AppleClient.isSupported
+            }
+        }
     }
 
     static var current: ModelChoice {
