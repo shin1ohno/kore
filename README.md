@@ -36,7 +36,7 @@ Kore opens a window at launch while either one is missing; the menu item 「許�
 
 Kore reads the key from the macOS Keychain (menu: 「API キー…」, service `be.ohno.kore`). The environment variable `ANTHROPIC_API_KEY` is a development fallback. The key is only sent to `api.anthropic.com`.
 
-The model defaults to `claude-sonnet-5-5`; the menu (the 「これ」 status item) can switch to `claude-opus-5-5`. 「ホットキーを変える…」 changes the shortcut.
+The model defaults to `claude-sonnet-5-5`; the menu (the 「Kore」 status item) can switch to `claude-opus-5-5`. 「ホットキーを変える…」 changes the shortcut.
 
 ## Claude Code
 
