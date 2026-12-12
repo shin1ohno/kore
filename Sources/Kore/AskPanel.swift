@@ -9,6 +9,15 @@ final class AskModel: ObservableObject {
     @Published var answer = ""
     @Published var status = ""
     @Published var isStreaming = false
+
+    func apply(_ chunk: AnswerChunk) {
+        switch chunk {
+        case .append(let t): answer += t
+        case .replace(let t): answer = t
+        case .notice(let n): status = n
+        case .refused: status = "Claude はこの依頼に答えませんでした。"
+        }
+    }
 }
 
 private final class KeyPanel: NSPanel {

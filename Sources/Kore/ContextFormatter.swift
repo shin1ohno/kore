@@ -25,18 +25,91 @@ enum ContextFormatter {
         return role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
     }
 
-    /// Labeled lines describing everything that will be sent. Secure elements yield nothing.
+    enum Key: CaseIterable {
+        case app, element, name, value, selection
+
+        /// Label in the text that is sent.
+        var sent: String {
+            switch self {
+            case .app: return "App"
+            case .element: return "Element"
+            case .name: return "Name"
+            case .value: return "Value"
+            case .selection: return "Selected text"
+            }
+        }
+
+        /// Label in the preview shown to the user.
+        var shown: String {
+            switch self {
+            case .app: return "アプリ"
+            case .element: return "要素"
+            case .name: return "名前"
+            case .value: return "文字"
+            case .selection: return "選択中"
+            }
+        }
+    }
+
+    struct Field: Equatable {
+        var key: Key
+        var text: String
+    }
+
+    /// Everything about the element that will be sent. Secure elements yield nothing.
+    /// The preview and the request are both built from this list.
+    static func fields(_ s: ElementSnapshot) -> [Field] {
+        guard !s.isSecure else { return [] }
+        var fields = [Field(key: .app, text: s.appName), Field(key: .element, text: friendlyRole(s.role))]
+        if let title = clean(s.title) { fields.append(Field(key: .name, text: title)) }
+        if let value = clean(s.value) { fields.append(Field(key: .value, text: value)) }
+        if let selected = clean(s.selectedText) { fields.append(Field(key: .selection, text: selected)) }
+        return fields
+    }
+
     static func sentLines(_ s: ElementSnapshot, hasImage: Bool) -> [String] {
         guard !s.isSecure else { return [] }
-        var lines = ["App: \(s.appName)", "Element: \(friendlyRole(s.role))"]
-        if let title = clean(s.title) { lines.append("Name: \(title)") }
-        if let value = clean(s.value) { lines.append("Value: \(value)") }
-        if let selected = clean(s.selectedText) { lines.append("Selected text: \(selected)") }
+        var lines = fields(s).map { "\($0.key.sent): \($0.text)" }
         if hasImage { lines.append("Image: screenshot of the element") }
         return lines
     }
 
-    /// The text block sent to Claude: context lines followed by the question.
+    struct Row: Equatable {
+        var label: String
+        var text: String
+    }
+
+    static func previewRows(_ s: ElementSnapshot, hasImage: Bool) -> [Row] {
+        guard !s.isSecure else { return [] }
+        var rows = fields(s).map { field in
+            Row(label: field.key.shown, text: field.key == .element ? roleName(s.role) : field.text)
+        }
+        if hasImage { rows.append(Row(label: "画像", text: "指した部分の切り抜き 1 枚")) }
+        return rows
+    }
+
+    /// Role name shown to the user.
+    static func roleName(_ role: String?) -> String {
+        switch role {
+        case "AXButton": return "ボタン"
+        case "AXRow": return "行"
+        case "AXCell": return "セル"
+        case "AXTable": return "表"
+        case "AXStaticText": return "テキスト"
+        case "AXTextField": return "入力欄"
+        case "AXTextArea": return "テキスト欄"
+        case "AXLink": return "リンク"
+        case "AXImage": return "画像"
+        case "AXGroup": return "まとまり"
+        case "AXWindow": return "ウィンドウ"
+        case "AXMenuItem": return "メニュー項目"
+        case "AXCheckBox": return "チェックボックス"
+        case nil, "": return "要素"
+        default: return friendlyRole(role)
+        }
+    }
+
+    /// The text block sent with the first question: context lines followed by the question.
     static func promptText(_ s: ElementSnapshot, question: String) -> String {
         let context = sentLines(s, hasImage: false).joined(separator: "\n")
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)

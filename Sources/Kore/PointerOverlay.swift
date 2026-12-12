@@ -63,7 +63,7 @@ final class PointerOverlay {
     }
 
     private func refresh() {
-        current = ElementProbe.snapshot(at: axPoint())
+        if case .element(let snap) = ElementProbe.probe(at: axPoint()) { current = snap } else { current = nil }
     }
 
     private func confirm() {

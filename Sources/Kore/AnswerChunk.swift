@@ -7,6 +7,8 @@ enum AnswerChunk: Equatable {
     case replace(String)
     /// A note for the status line, not part of the answer.
     case notice(String)
+    /// The model declined; the answer is not part of the conversation.
+    case refused
 }
 
 enum Deltas {

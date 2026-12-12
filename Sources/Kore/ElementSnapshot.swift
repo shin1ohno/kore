@@ -11,6 +11,8 @@ struct ElementSnapshot: Equatable {
     var selectedText: String?
     /// Frame in global top-left-origin screen coordinates (the AX coordinate space).
     var frame: CGRect
+    /// Owning process, used for the app icon.
+    var pid: Int32 = 0
 
     var isSecure: Bool { SecureFieldRule.isExcluded(role: role, subrole: subrole) }
 }

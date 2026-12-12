@@ -7,7 +7,7 @@ final class RequestBuilderTests: XCTestCase {
     }
 
     func testBodyShapeWithImage() throws {
-        let obj = try json(RequestBuilder.body(model: "claude-sonnet-5-5", text: "hi", pngBase64: "QUJD"))
+        let obj = try json(RequestBuilder.body(model: "claude-sonnet-5-5", turns: [ChatTurn(role: .user, text: "hi")], pngBase64: "QUJD"))
         XCTAssertEqual(obj["model"] as? String, "claude-sonnet-5-5")
         XCTAssertEqual(obj["stream"] as? Bool, true)
         XCTAssertEqual(obj["max_tokens"] as? Int, 8192)
@@ -29,9 +29,19 @@ final class RequestBuilderTests: XCTestCase {
     }
 
     func testBodyWithoutImageHasOnlyText() throws {
-        let obj = try json(RequestBuilder.body(model: "claude-opus-5-5", text: "hi", pngBase64: nil))
+        let obj = try json(RequestBuilder.body(model: "claude-opus-5-5", turns: [ChatTurn(role: .user, text: "hi")], pngBase64: nil))
         let content = try XCTUnwrap((obj["messages"] as? [[String: Any]])?[0]["content"] as? [[String: Any]])
         XCTAssertEqual(content.map { $0["type"] as? String }, ["text"])
+    }
+
+    func testFollowUpKeepsImageOnFirstUserTurnOnly() throws {
+        let turns = [ChatTurn(role: .user, text: "q1"), ChatTurn(role: .assistant, text: "a1"),
+                     ChatTurn(role: .user, text: "q2")]
+        let obj = try json(RequestBuilder.body(model: "claude-sonnet-5-5", turns: turns, pngBase64: "QUJD"))
+        let messages = try XCTUnwrap(obj["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.map { $0["role"] as? String }, ["user", "assistant", "user"])
+        let types = messages.map { ($0["content"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String } }
+        XCTAssertEqual(types, [["image", "text"], ["text"], ["text"]])
     }
 
     func testHeaders() {

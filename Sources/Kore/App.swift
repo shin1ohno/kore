@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let snap = current else { return }
         let choice = ModelChoice.current
         let text = ContextFormatter.promptText(snap, question: question)
+        let turns = [ChatTurn(role: .user, text: text)]
         let png = snap.isSecure ? nil : pendingPNG
         let model = ask.model
         model.answer = ""
@@ -130,8 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let client = client
             streamTask = Task { @MainActor in
                 do {
-                    let body = try RequestBuilder.body(model: choice.rawValue, text: text, pngBase64: png?.base64EncodedString())
-                    for try await chunk in client.stream(body: body, apiKey: key) { model.answer += chunk }
+                    let body = try RequestBuilder.body(model: choice.rawValue, turns: turns, pngBase64: png?.base64EncodedString())
+                    for try await chunk in client.stream(body: body, apiKey: key) { model.apply(chunk) }
                 } catch is CancellationError {
                 } catch {
                     model.status = error.localizedDescription
@@ -143,11 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             streamTask = Task { @MainActor in
                 do {
                     for try await chunk in appleClient.stream(choice: choice, text: text, png: png) {
-                        switch chunk {
-                        case .append(let t): model.answer += t
-                        case .replace(let t): model.answer = t
-                        case .notice(let n): model.status = n
-                        }
+                        model.apply(chunk)
                     }
                 } catch is CancellationError {
                 } catch {
