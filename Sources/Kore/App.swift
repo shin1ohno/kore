@@ -12,74 +12,122 @@ struct KoreMain {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
     private var overlay: PointerOverlay?
     private var active: ConversationController?
     private var pinned: [ConversationController] = []
+    private lazy var onboarding = Onboarding()
+    private var recorder: HotKeyRecorder?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        buildMenu()
-        hotKey = HotKey { [weak self] in Task { @MainActor in self?.beginPointing() } }
-        if hotKey == nil { statusItem?.button?.title = "Kore (!)" }
-    }
-
-    private func buildMenu() {
+        buildEditMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "Kore"
         let menu = NSMenu()
-        menu.addItem(withTitle: "Point and ask (⌥Space)", action: #selector(menuAsk), keyEquivalent: "")
-        let modelItem = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        for m in ModelChoice.available {
-            let mi = NSMenuItem(title: m.title, action: #selector(pickModel(_:)), keyEquivalent: "")
-            mi.representedObject = m.rawValue
-            mi.state = m == ModelChoice.current ? .on : .off
-            sub.addItem(mi)
-        }
-        modelItem.submenu = sub
-        menu.addItem(modelItem)
-        menu.addItem(withTitle: "Set API Key…", action: #selector(setAPIKey), keyEquivalent: "")
-        menu.addItem(withTitle: "Check Permissions", action: #selector(checkPermissions), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Kore", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.items.forEach { if $0.action != #selector(NSApplication.terminate(_:)) { $0.target = self } }
-        sub.items.forEach { $0.target = self }
+        menu.delegate = self
+        menu.autoenablesItems = false
         item.menu = menu
         statusItem = item
+        hotKey = makeHotKey(HotKeyPreference.load())
+        updateTitle()
+        if !PermissionState.current().allGranted { onboarding.show() }
+    }
+
+    /// Without an Edit menu, ⌘C and ⌘V do nothing in an accessory app's text fields.
+    private func buildEditMenu() {
+        let edit = NSMenu(title: "編集")
+        edit.addItem(withTitle: "取り消す", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "カット", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "すべてを選択", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let item = NSMenuItem()
+        item.submenu = edit
+        let main = NSMenu()
+        main.addItem(item)
+        NSApp.mainMenu = main
+    }
+
+    private func makeHotKey(_ preference: HotKeyPreference) -> HotKey? {
+        HotKey(keyCode: preference.keyCode, modifiers: preference.modifiers) { [weak self] in
+            Task { @MainActor in self?.beginPointing() }
+        }
+    }
+
+    private func updateTitle() {
+        statusItem?.button?.title = hotKey == nil ? "これ (!)" : "これ"
+    }
+
+    /// Rebuilt each time it opens, so the model and shortcut shown are current.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        @discardableResult func add(_ title: String, _ action: Selector?) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = action != nil
+            return item
+        }
+        add("指して聞く　\(HotKeyPreference.load().display)", #selector(menuAsk))
+        menu.addItem(.separator())
+        add("モデル", nil)
+        for choice in ModelChoice.available {
+            let item = add(choice.name, #selector(pickModel(_:)))
+            if #available(macOS 14.4, *) { item.subtitle = choice.destination } else { item.title = choice.title }
+            item.representedObject = choice.rawValue
+            item.state = choice == ModelChoice.current ? .on : .off
+        }
+        menu.addItem(.separator())
+        add("ホットキーを変える…", #selector(changeHotKey))
+        add("API キー…", #selector(setAPIKey))
+        add("許可を確認", #selector(checkPermissions))
+        menu.addItem(.separator())
+        add("Kore を終了", #selector(quit))
     }
 
     @objc private func menuAsk() { beginPointing() }
 
+    @objc private func quit() { NSApp.terminate(nil) }
+
     @objc private func pickModel(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let m = ModelChoice(rawValue: raw) else { return }
         ModelChoice.current = m
-        sender.menu?.items.forEach { $0.state = ($0 === sender) ? .on : .off }
     }
 
-    @objc private func setAPIKey() {
-        let alert = NSAlert()
-        alert.messageText = "Anthropic API key"
-        alert.informativeText = "Stored in the macOS Keychain."
-        let field = NSSecureTextField(frame: CGRect(x: 0, y: 0, width: 300, height: 24))
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn, !field.stringValue.isEmpty {
-            _ = Keychain.save(field.stringValue)
+    @objc private func setAPIKey() { _ = APIKeyPrompt.run() }
+
+    @objc private func checkPermissions() { onboarding.show() }
+
+    @objc private func changeHotKey() {
+        if let recorder {
+            recorder.focus()
+            return
         }
-    }
-
-    @objc private func checkPermissions() {
-        _ = ElementProbe.isTrusted(prompt: true)
-        if !Capture.hasPermission() { Capture.requestPermission() }
+        // Released while recording, so the current keys can be pressed again.
+        hotKey = nil
+        let recorder = HotKeyRecorder(
+            apply: { [weak self] preference in
+                guard let self, let new = self.makeHotKey(preference) else { return false }
+                self.hotKey = new
+                preference.save()
+                return true
+            },
+            closed: { [weak self] in
+                guard let self else { return }
+                if self.hotKey == nil { self.hotKey = self.makeHotKey(HotKeyPreference.load()) }
+                self.recorder = nil
+                self.updateTitle()
+            })
+        self.recorder = recorder
+        recorder.show(current: HotKeyPreference.load())
     }
 
     private func beginPointing() {
         guard overlay == nil else { return }
-        guard ElementProbe.isTrusted(prompt: true) else { return }
+        guard ElementProbe.isTrusted(prompt: false) else {
+            onboarding.show()
+            return
+        }
         if active?.isPinned == false { active?.setHidden(true) }
         let overlay = PointerOverlay()
         overlay.onConfirm = { [weak self] snap in self?.overlay = nil; self?.confirmed(snap) }

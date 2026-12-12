@@ -29,7 +29,7 @@ final class ConversationTests: XCTestCase {
         c.apply(.refused, to: refused)
         c.finish(refused)
         let failed = c.ask("failed", model: .applePCC)!
-        c.fail(failed, "boom")
+        c.fail(failed, Failure(title: "t", message: "m", detail: "boom", actions: []))
         c.ask("q", model: .sonnet)
         let turns = c.turns()
         XCTAssertEqual(turns.count, 1)

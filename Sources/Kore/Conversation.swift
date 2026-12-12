@@ -10,7 +10,7 @@ struct ChatTurn: Equatable {
 struct Exchange: Equatable, Identifiable {
     enum State: Equatable {
         case streaming, done, stopped, refused
-        case failed(String)
+        case failed(Failure)
     }
 
     let id = UUID()
@@ -70,7 +70,7 @@ struct Conversation {
 
     mutating func finish(_ id: UUID) { updateStreaming(id) { $0.state = .done } }
     mutating func stop(_ id: UUID) { updateStreaming(id) { $0.state = .stopped } }
-    mutating func fail(_ id: UUID, _ message: String) { updateStreaming(id) { $0.state = .failed(message) } }
+    mutating func fail(_ id: UUID, _ failure: Failure) { updateStreaming(id) { $0.state = .failed(failure) } }
 
     private mutating func updateStreaming(_ id: UUID, _ change: (inout Exchange) -> Void) {
         guard let index = exchanges.indices.last, exchanges[index].id == id,

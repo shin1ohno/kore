@@ -15,9 +15,22 @@ final class ErrorCodeTests: XCTestCase {
         XCTAssertEqual(ErrorCode.innermost(NSError(domain: "x.Y", code: 3)), "Y 3")
     }
 
-    func testPrivateCloudMessageNamesAlternative() {
-        let message = AppleError.failed(.applePCC, "ModelManagerError 1046").errorDescription ?? ""
-        XCTAssertTrue(message.contains("1046"))
-        XCTAssertTrue(message.contains("Apple on-device"))
+    func testPrivateCloudFailureOffersOtherModels() {
+        let failure = Failure.of(AppleError.failed(.applePCC, "ModelManagerError 1046"), model: .applePCC,
+                                 available: ModelChoice.allCases)
+        XCTAssertEqual(failure.detail, "ModelManagerError 1046")
+        XCTAssertEqual(failure.actions, [.send(.appleOnDevice), .send(.sonnet)])
+    }
+
+    func testUnavailableModelsAreNotOffered() {
+        let failure = Failure.of(ClaudeError.api("overloaded"), model: .opus, available: [.sonnet, .opus])
+        XCTAssertEqual(failure.actions, [.send(.opus)])
+        XCTAssertEqual(failure.actions[0].label(after: .opus), "もう一度送る")
+    }
+
+    func testMissingKeyAsksForOne() {
+        let failure = Failure.of(ClaudeError.noAPIKey, model: .sonnet, available: ModelChoice.allCases)
+        XCTAssertEqual(failure.actions, [.setAPIKey, .send(.appleOnDevice)])
+        XCTAssertEqual(failure.detail, "")
     }
 }

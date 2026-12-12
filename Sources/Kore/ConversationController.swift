@@ -7,8 +7,9 @@ final class ConversationModel: ObservableObject {
     @Published var conversation: Conversation
     @Published var draft = ""
     @Published var model: ModelChoice {
-        didSet { ModelChoice.current = model }
+        didSet { if remembersModel { ModelChoice.current = model } }
     }
+    private var remembersModel = true
     @Published var pinned = false
 
     let icon: NSImage?
@@ -18,6 +19,15 @@ final class ConversationModel: ObservableObject {
     var stop: () -> Void = {}
     var retry: (ModelChoice) -> Void = { _ in }
     var close: () -> Void = {}
+    var setAPIKey: () -> Void = {}
+    /// A retry from a failure card: this panel only, the saved default stays.
+    var sendAgain: (ModelChoice) -> Void = { _ in }
+
+    func useForThisPanel(_ choice: ModelChoice) {
+        remembersModel = false
+        model = choice
+        remembersModel = true
+    }
 
     init(snapshot: ElementSnapshot, png: Data?) {
         let conversation = Conversation(snapshot: snapshot, png: png)
@@ -62,8 +72,19 @@ final class ConversationController {
         screen = found?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         model.send = { [weak self] in self?.send($0) }
         model.stop = { [weak self] in self?.stop() }
-        model.retry = { [weak self] in self?.retry(with: $0) }
+        model.retry = { [weak self] in
+            self?.model.model = $0
+            self?.retry(with: $0)
+        }
+        model.sendAgain = { [weak self] in
+            self?.model.useForThisPanel($0)
+            self?.retry(with: $0)
+        }
         model.close = { [weak self] in self?.close() }
+        model.setAPIKey = { [weak self] in
+            guard let self, APIKeyPrompt.run() else { return }
+            self.retry(with: self.model.model)
+        }
     }
 
     func showInput() {
@@ -109,7 +130,6 @@ final class ConversationController {
     }
 
     private func retry(with choice: ModelChoice) {
-        model.model = choice
         guard let id = model.conversation.retry(with: choice) else { return }
         run(id, choice: choice)
     }
@@ -143,7 +163,7 @@ final class ConversationController {
             } catch is CancellationError {
                 model.conversation.stop(id)
             } catch {
-                model.conversation.fail(id, error.localizedDescription)
+                model.conversation.fail(id, Failure.of(error, model: choice))
             }
         }
     }

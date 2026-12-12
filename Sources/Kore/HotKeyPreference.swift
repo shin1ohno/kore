@@ -14,6 +14,11 @@ struct HotKeyPreference: Equatable, Codable {
     /// A shortcut without ⌘, ⌥ or ⌃ would swallow ordinary typing.
     var isUsable: Bool { modifiers & UInt32(cmdKey | optionKey | controlKey) != 0 && !keyName.isEmpty }
 
+    /// ⌘ with no other modifier: ⌘Q, ⌘C and the like, which a global shortcut would take from every app.
+    var isCommandOnly: Bool {
+        modifiers & UInt32(cmdKey) != 0 && modifiers & UInt32(optionKey | controlKey | shiftKey) == 0
+    }
+
     var display: String {
         var text = ""
         if modifiers & UInt32(controlKey) != 0 { text += "⌃" }
