@@ -32,6 +32,15 @@ final class CharacterTests: XCTestCase {
         XCTAssertTrue(motion.facingLeft)
     }
 
+    func testComesOutFromUnderTheNotch() {
+        let target = CGPoint(x: 300, y: 200), notch: CGFloat = 38
+        var motion = CharacterMotion(screen: screen, notch: notch, target: target, reduceMotion: false)
+        XCTAssertEqual(motion.position.y, screen.maxY - notch)
+        run(&motion, 0.3, to: target)
+        // Most of it, face included, is below the notch when it peeks.
+        XCTAssertLessThan(motion.position.y, screen.maxY - notch - CharacterMotion.size.height * 0.8)
+    }
+
     func testTrailsThePointerPastTheMarkAndComesBack() {
         let start = CGPoint(x: 300, y: 200), next = CGPoint(x: 700, y: 200)
         var motion = CharacterMotion(screen: screen, target: start, reduceMotion: false)

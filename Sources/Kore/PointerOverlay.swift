@@ -78,7 +78,9 @@ final class PointerOverlay {
     private func startCharacter() {
         let mouse = NSEvent.mouseLocation
         let screen = screenFrame(at: mouse)
-        motion = CharacterMotion(screen: screen, target: CharacterMotion.target(pointer: mouse, screen: screen),
+        let notch = NSScreen.screens.first { $0.frame.contains(mouse) }?.safeAreaInsets.top ?? 0
+        motion = CharacterMotion(screen: screen, notch: notch,
+                                 target: CharacterMotion.target(pointer: mouse, screen: screen),
                                  reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         wake()
         tick()

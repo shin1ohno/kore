@@ -23,13 +23,18 @@ struct CharacterMotion {
     private var velocity = CGVector.zero
     private var elapsed = 0.0
     private let screen: CGRect
+    /// Where it comes out from: the top of the screen, or the lower edge of the camera notch,
+    /// which would otherwise hide the first beats. Everything above it is not visible.
+    private let ceiling: CGFloat
     private let reduceMotion: Bool
 
-    /// Comes in over the top middle of `screen`; with reduced motion it is simply at the target.
-    init(screen: CGRect, target: CGPoint, reduceMotion: Bool) {
+    /// Comes out at the top middle of `screen`, `notch` points down; with reduced motion it is
+    /// simply at the target.
+    init(screen: CGRect, notch: CGFloat = 0, target: CGPoint, reduceMotion: Bool) {
         self.screen = screen
+        ceiling = screen.maxY - notch
         self.reduceMotion = reduceMotion
-        position = reduceMotion ? target : CGPoint(x: screen.midX, y: screen.maxY)
+        position = reduceMotion ? target : CGPoint(x: screen.midX, y: ceiling)
         if reduceMotion { elapsed = Self.entryDuration }
     }
 
@@ -63,12 +68,12 @@ struct CharacterMotion {
     private var speed: Double { hypot(velocity.dx, velocity.dy) }
 
     private mutating func enter(target: CGPoint) {
-        let peek = screen.maxY - Self.size.height * 0.85
-        let gathered = screen.maxY - Self.size.height * 0.6
+        let peek = ceiling - Self.size.height * 0.85
+        let gathered = ceiling - Self.size.height * 0.6
         tilt = 0
         if elapsed < Self.peekEnd {
             let t = elapsed / Self.peekEnd
-            position = CGPoint(x: screen.midX, y: screen.maxY + (peek - screen.maxY) * Self.easeOut(t))
+            position = CGPoint(x: screen.midX, y: ceiling + (peek - ceiling) * Self.easeOut(t))
             squash = 0
         } else if elapsed < Self.gatherEnd {
             let t = Self.easeOut((elapsed - Self.peekEnd) / (Self.gatherEnd - Self.peekEnd))
