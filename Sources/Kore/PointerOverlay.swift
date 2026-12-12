@@ -10,7 +10,7 @@ private final class OverlayPanel: NSPanel {
 /// under it; ↑ and ↓ move to its parent or child, click confirms, Esc cancels.
 @MainActor
 final class PointerOverlay {
-    var onConfirm: ((ElementSnapshot) -> Void)?
+    var onConfirm: ((ElementSnapshot, ScreenTextReader?) -> Void)?
     var onCancel: (() -> Void)?
 
     private var panels: [NSPanel] = []
@@ -178,8 +178,10 @@ final class PointerOverlay {
         if !holdsKeyboardSelection { refresh() }
         guard case .element(var snapshot) = current, !snapshot.frame.isEmpty else { NSSound.beep(); return }
         snapshot.maskedFrames = navigator?.secretFrames()
+        // Holds the element, not its text: nothing is read unless a model asks.
+        let reader: ScreenTextReader? = navigator.map { navigator in { navigator.windowText() } }
         close()
-        onConfirm?(snapshot)
+        onConfirm?(snapshot, reader)
     }
 }
 

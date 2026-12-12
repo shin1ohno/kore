@@ -11,6 +11,11 @@ protocol ElementNode {
     var frame: CGRect? { get }
     var parent: Self? { get }
     var children: [Self] { get }
+    func isSame(as other: Self) -> Bool
+}
+
+extension ElementNode where Self: AnyObject {
+    func isSame(as other: Self) -> Bool { self === other }
 }
 
 enum ProbeResult: Equatable {
@@ -69,7 +74,7 @@ enum ElementReader {
 }
 
 /// Moves between an element, its parents and its children (the ↑ and ↓ keys).
-/// The element itself stays private: callers only ever get what `ElementReader` allows.
+/// The element itself stays private: callers only ever get what `ElementReader` or `ScreenText` allows.
 struct ElementNavigator<Node: ElementNode> {
     private var current: Node
     private var descendants: [Node] = []
@@ -83,6 +88,28 @@ struct ElementNavigator<Node: ElementNode> {
     }
 
     var result: ProbeResult { ElementReader.describe(current, appName: appName, pid: pid) }
+
+    /// Reads the window holding the current element, only when called. Empty outside a window.
+    func windowText() -> ScreenText.Window {
+        var node: Node? = current
+        var row: Node?
+        for _ in 0..<60 {
+            guard let checked = node else { break }
+            let role = checked.role
+            if role == "AXRow", row == nil { row = checked }
+            if role == "AXWindow" {
+                let window = ScreenText.read(checked, focus: current)
+                if window.focus != nil { return window }
+                // The walk stopped before the element, so its row or group goes first.
+                var near = ScreenText.read(row ?? current.parent?.parent ?? current, focus: current)
+                near.lines += window.lines
+                near.cut = true
+                return near
+            }
+            node = checked.parent
+        }
+        return ScreenText.Window()
+    }
 
     /// See `ElementReader.secretFrames`.
     func secretFrames() -> [CGRect]? { ElementReader.secretFrames(in: current) }

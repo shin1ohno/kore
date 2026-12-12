@@ -55,6 +55,14 @@ enum ElementProbe {
 struct AXNode: ElementNode {
     let element: AXUIElement
 
+    init(element: AXUIElement) {
+        // The timeout is per element; without it a hung app holds each read for seconds.
+        AXUIElementSetMessagingTimeout(element, 0.3)
+        self.element = element
+    }
+
+    func isSame(as other: AXNode) -> Bool { CFEqual(element, other.element) }
+
     var role: String? { string(kAXRoleAttribute) }
     var subrole: String? { string(kAXSubroleAttribute) }
     var title: String? {

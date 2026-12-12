@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if active?.isPinned == false { active?.setHidden(true) }
         let overlay = PointerOverlay()
-        overlay.onConfirm = { [weak self] snap in self?.overlay = nil; self?.confirmed(snap) }
+        overlay.onConfirm = { [weak self] snap, readWindow in self?.overlay = nil; self?.confirmed(snap, readWindow: readWindow) }
         overlay.onCancel = { [weak self] in
             self?.overlay = nil
             self?.active?.setHidden(false)
@@ -157,7 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.active = nil
     }
 
-    private func confirmed(_ snap: ElementSnapshot) {
+    private func confirmed(_ snap: ElementSnapshot, readWindow: ScreenTextReader?) {
+        let bundleID = NSRunningApplication(processIdentifier: snap.pid)?.bundleIdentifier
+        let readWindow = ScreenText.mayRead(bundleID: bundleID) ? readWindow : nil
         var snap = snap
         var rect = snap.frame
         // Too small to capture by itself; a padded capture could take in a password field nearby.
@@ -176,7 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The user started pointing again while the capture ran.
             guard overlay == nil else { return }
             retireActive()
-            let conversation = ConversationController(snapshot: snap, png: png, anchor: anchor)
+            let conversation = ConversationController(snapshot: snap, png: png, anchor: anchor,
+                                                      readWindow: readWindow)
             active = conversation
             conversation.showInput()
         }

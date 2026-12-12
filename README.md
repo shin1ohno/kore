@@ -55,8 +55,10 @@ On macOS 27.2 or later the model list also offers Apple's Foundation Models:
 
 Private Cloud Compute needs an entitlement that Apple grants per developer account; without it every request fails. `docs/pcc-entitlement.md` has the steps.
 
+When the element is not enough to answer, the model can call a `read_window` tool: Kore then reads the text of the window the element is in (password fields and elements of unknown type are skipped, at most 2000 characters around the pointed element; windows of password managers are never read) and the status line says so. With Private Cloud Compute that text is sent to Apple too.
+
 Both receive the element screenshot. If a request with the image fails, Kore retries with text only and says so in the status line. `AppleClientLiveTests` exercises the real on-device model: `KORE_LIVE_APPLE=1 swift test --filter AppleClientLiveTests`. Building needs the Xcode 27 SDK.
 
 ## Layout
 
-Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ElementNode`, `Conversation`, `PanelPlacement`, `HotKeyPreference`, `Failure`, `ModelChoice`, `Deltas`, `ClaudeCodeParser`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskView`, `AnswerView`, `ConversationController`, `Onboarding`, `HotKeyRecorder`, `ClaudeClient`, `ClaudeCodeSession`, `AppleClient`, `Keychain`.
+Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ScreenText`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ElementNode`, `Conversation`, `PanelPlacement`, `HotKeyPreference`, `Failure`, `ModelChoice`, `Deltas`, `ClaudeCodeParser`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskView`, `AnswerView`, `ConversationController`, `Onboarding`, `HotKeyRecorder`, `ClaudeClient`, `ClaudeCodeSession`, `AppleClient`, `Keychain`.
