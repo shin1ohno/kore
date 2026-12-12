@@ -38,6 +38,8 @@ Kore reads the key from the macOS Keychain (menu: 「API キー…」, service `
 
 The model defaults to `claude-sonnet-5-5`; the menu (the 「Kore」 status item) can switch to `claude-opus-5-5`. 「ホットキーを変える…」 changes the shortcut.
 
+With an API key, Claude can search the web with the API's own search tool (at most five searches per answer, billed per search on top of tokens). The panel shows each query while it runs, lists the queries afterwards and links the pages the answer cites. Queries can contain words from the pointed-at element. An organisation that has web search turned off in the Claude Console gets an error instead.
+
 ## Claude Code
 
 If `claude` is installed, the model list also offers **Claude Code**. Kore runs `claude -p` through your login shell and leaves permissions, model, hooks and MCP connectors to your own Claude Code settings, so it can do whatever your settings allow without asking, including running commands, editing files and writing through connectors. Text on the screen could try to steer it; choose it with that in mind. Anything that would need a confirmation is denied, and the panel shows how to continue with `claude --resume` in a terminal. Conversations are saved in Claude Code's session history, including what was read from the screen.

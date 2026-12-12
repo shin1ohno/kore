@@ -44,7 +44,7 @@ enum ModelChoice: String, CaseIterable {
     func sendNotice(hasImage: Bool) -> String {
         let what = hasImage ? "画像と文字" : "文字"
         switch self {
-        case .sonnet, .opus: return "\(what)を Anthropic に送ります"
+        case .sonnet, .opus: return "\(what)を Anthropic に送ります。必要なら Web も検索します"
         case .claudeCode: return "\(what)を Claude Code に渡します。接続ツールやコマンドを使うことがあります"
         case .appleOnDevice: return "\(what)はこの Mac の外に出ません"
         case .applePCC: return "\(what)を Apple に送ります"
