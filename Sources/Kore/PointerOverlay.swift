@@ -108,20 +108,14 @@ final class PointerOverlay {
         }
         guard let motion else { return }
         let pose: CharacterPose
-        var mirrored: Bool
-        if motion.isMoving, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            pose = Int(now / 0.12) % 2 == 0 ? .hopLow : .hopHigh
-            mirrored = motion.facingLeft
-        } else {
-            switch current {
-            case .element: pose = .point
-            case .secure: pose = .hide
-            case .none: pose = .wait
-            }
-            // Its pointed corner is on the left; turn it round when the pointer is on the right.
-            mirrored = motion.position.x < mouse.x
+        switch current {
+        case .element: pose = .point
+        case .secure: pose = .hide
+        case .none: pose = .wait
         }
-        views.forEach { $0.place(character: pose, frame: motion.frame, mirrored: mirrored) }
+        // Its pointed corner is on the left: it trails behind while moving, and points at the pointer at rest.
+        let mirrored = motion.isMoving ? motion.facingLeft : motion.position.x < mouse.x
+        views.forEach { $0.place(character: pose, motion: motion, mirrored: mirrored) }
     }
 
     /// Global AX point (top-left origin of the primary display) for the mouse position.
@@ -202,9 +196,11 @@ final class OverlayView: NSView {
     required init?(coder: NSCoder) { nil }
 
     /// `frame` is in global AppKit coordinates.
-    func place(character pose: CharacterPose, frame: CGRect, mirrored: Bool) {
+    func place(character pose: CharacterPose, motion: CharacterMotion, mirrored: Bool) {
         let origin = window?.frame.origin ?? .zero
-        character.frame = frame.offsetBy(dx: -origin.x, dy: -origin.y)
+        character.frame = CharacterView.padded(motion.frame.offsetBy(dx: -origin.x, dy: -origin.y))
+        character.squash = motion.squash
+        character.tilt = motion.tilt
         character.pose = pose
         character.mirrored = mirrored
         character.isHidden = false
