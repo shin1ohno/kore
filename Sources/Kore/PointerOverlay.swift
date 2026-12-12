@@ -6,8 +6,8 @@ private final class OverlayPanel: NSPanel {
 }
 
 /// One transparent overlay per display (a single window cannot span displays when
-/// "Displays have separate Spaces" is on). It follows the mouse, outlines the element
-/// under it, click confirms, Esc cancels.
+/// "Displays have separate Spaces" is on). It follows the mouse and brackets the element
+/// under it; ↑ and ↓ move to its parent or child, click confirms, Esc cancels.
 @MainActor
 final class PointerOverlay {
     var onConfirm: ((ElementSnapshot) -> Void)?
@@ -15,9 +15,12 @@ final class PointerOverlay {
 
     private var panels: [NSPanel] = []
     private var views: [OverlayView] = []
-    private var current: ElementSnapshot? {
-        didSet { views.forEach { $0.current = current } }
-    }
+    private var navigator: ElementNavigator<AXNode>?
+    private var current = ProbeResult.none
+    /// Where the mouse was when the keyboard last moved the selection.
+    private var keyboardAnchor: CGPoint?
+    /// Mouse jitter below this distance does not undo a keyboard selection.
+    private let jitter: CGFloat = 4
 
     func show() {
         close()
@@ -31,8 +34,9 @@ final class PointerOverlay {
             panel.acceptsMouseMovedEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             let view = OverlayView(frame: CGRect(origin: .zero, size: screen.frame.size))
-            view.onMove = { [weak self] in self?.refresh() }
+            view.onMove = { [weak self] in self?.mouseMoved() }
             view.onClick = { [weak self] in self?.confirm() }
+            view.onStep = { [weak self] up in self?.step(up: up) }
             view.onCancel = { [weak self] in self?.close(); self?.onCancel?() }
             panel.contentView = view
             panel.setFrame(screen.frame, display: true)
@@ -52,36 +56,82 @@ final class PointerOverlay {
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
         views.removeAll()
-        current = nil
+        navigator = nil
+        current = .none
+        keyboardAnchor = nil
     }
+
+    private var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
     /// Global AX point (top-left origin of the primary display) for the mouse position.
     private func axPoint() -> CGPoint {
-        let ns = NSEvent.mouseLocation
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        return CGPoint(x: ns.x, y: primaryHeight - ns.y)
+        let mouse = NSEvent.mouseLocation
+        return CGPoint(x: mouse.x, y: primaryHeight - mouse.y)
+    }
+
+    private var holdsKeyboardSelection: Bool {
+        guard let anchor = keyboardAnchor else { return false }
+        let mouse = NSEvent.mouseLocation
+        return hypot(mouse.x - anchor.x, mouse.y - anchor.y) < jitter
+    }
+
+    private func mouseMoved() {
+        if holdsKeyboardSelection { return }
+        refresh()
     }
 
     private func refresh() {
-        if case .element(let snap) = ElementProbe.probe(at: axPoint()) { current = snap } else { current = nil }
+        keyboardAnchor = nil
+        if let hit = ElementProbe.node(at: axPoint()) {
+            let navigator = ElementNavigator(hit.node, appName: hit.appName, pid: hit.pid)
+            self.navigator = navigator
+            current = navigator.result
+        } else {
+            navigator = nil
+            current = .none
+        }
+        redraw()
+    }
+
+    private func step(up: Bool) {
+        let moved = up ? navigator?.up() : navigator?.down(containing: axPoint())
+        guard let moved else { NSSound.beep(); return }
+        current = moved
+        keyboardAnchor = NSEvent.mouseLocation
+        redraw()
+    }
+
+    private func redraw() {
+        let mouse = NSEvent.mouseLocation
+        views.forEach { $0.show(current, mouse: mouse, primaryHeight: primaryHeight) }
     }
 
     private func confirm() {
-        refresh()
-        if let snap = current {
-            close()
-            onConfirm?(snap)
-        } else {
-            NSSound.beep()
-        }
+        if !holdsKeyboardSelection { refresh() }
+        guard case .element(var snapshot) = current, !snapshot.frame.isEmpty else { NSSound.beep(); return }
+        snapshot.maskedFrames = navigator?.secretFrames()
+        close()
+        onConfirm?(snapshot)
     }
 }
 
-private final class OverlayView: NSView {
+final class OverlayView: NSView {
     var onMove: (() -> Void)?
     var onClick: (() -> Void)?
+    var onStep: ((_ up: Bool) -> Void)?
     var onCancel: (() -> Void)?
-    var current: ElementSnapshot? { didSet { needsDisplay = true } }
+
+    private var result = ProbeResult.none
+    private var mouse = CGPoint.zero
+    private var primaryHeight: CGFloat = 0
+
+    /// `mouse` and the window frame are global AppKit coordinates.
+    func show(_ result: ProbeResult, mouse: CGPoint, primaryHeight: CGFloat) {
+        self.result = result
+        self.mouse = mouse
+        self.primaryHeight = primaryHeight
+        needsDisplay = true
+    }
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -95,35 +145,88 @@ private final class OverlayView: NSView {
     override func mouseMoved(with event: NSEvent) { onMove?() }
     override func mouseDown(with event: NSEvent) { onClick?() }
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) }
+        switch event.keyCode {
+        case 53: onCancel?()
+        case 126: onStep?(true)
+        case 125: onStep?(false)
+        default: super.keyDown(with: event)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         // Near-invisible fill so the window still receives mouse events.
         NSColor(white: 0, alpha: 0.01).setFill()
         bounds.fill()
-        guard let snap = current, snap.frame.width > 0, let window else { return }
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let globalNS = CGRect(x: snap.frame.minX, y: primaryHeight - snap.frame.maxY,
-                              width: snap.frame.width, height: snap.frame.height)
-        let rect = globalNS.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
-        guard rect.intersects(bounds) else { return }
+        let origin = window?.frame.origin ?? .zero
+        let pointer = CGPoint(x: mouse.x - origin.x, y: mouse.y - origin.y)
 
-        NSColor.systemBlue.withAlphaComponent(0.15).setFill()
-        rect.fill()
-        let path = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
-        path.lineWidth = 2
-        NSColor.systemBlue.setStroke()
-        path.stroke()
+        switch result {
+        case .element(let snapshot):
+            guard let rect = local(snapshot.frame, origin: origin) else { break }
+            Theme.blue.withAlphaComponent(0.08).setFill()
+            rect.fill()
+            Brackets.draw(around: rect)
+            chip(icon: NSRunningApplication(processIdentifier: snapshot.pid)?.icon,
+                 title: snapshot.appName, detail: ContextFormatter.shortName(snapshot), over: rect)
+        case .secure(let frame):
+            guard let rect = local(frame, origin: origin) else { break }
+            Brackets.draw(around: rect)
+            chip(icon: nil, title: "パスワードの欄は読みません", detail: "別の場所を指してください", over: rect)
+        case .none:
+            break
+        }
 
-        let text = ContextFormatter.label(snap) as NSString
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white]
-        let size = text.size(withAttributes: attrs)
-        var box = CGRect(x: rect.minX, y: rect.maxY + 4, width: size.width + 12, height: size.height + 6)
-        if box.maxY > bounds.maxY { box.origin.y = rect.minY - box.height - 4 }
-        NSColor.systemBlue.setFill()
-        NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
-        text.draw(at: CGPoint(x: box.minX + 6, y: box.minY + 3), withAttributes: attrs)
+        guard bounds.contains(pointer) else { return }
+        if case .element = result {
+            pill("これ？", at: CGPoint(x: pointer.x + 16, y: pointer.y - 36), fill: Theme.blue, bold: true)
+        }
+        let hint = "クリックで決定　　↑ ↓ 親や子の要素へ　　esc やめる"
+        let width = size(of: hint, bold: false).width + 40
+        pill(hint, at: CGPoint(x: bounds.midX - width / 2, y: 40), fill: Theme.panel, bold: false)
+    }
+
+    private func local(_ axFrame: CGRect, origin: CGPoint) -> CGRect? {
+        guard axFrame.width > 0 else { return nil }
+        let rect = PanelPlacement.appKitRect(fromAX: axFrame, primaryHeight: primaryHeight)
+            .offsetBy(dx: -origin.x, dy: -origin.y)
+        return rect.intersects(bounds) ? rect : nil
+    }
+
+    private func attributes(bold: Bool, color: NSColor = .white) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: 13, weight: bold ? .bold : .regular), .foregroundColor: color]
+    }
+
+    private func size(of text: String, bold: Bool) -> CGSize {
+        (text as NSString).size(withAttributes: attributes(bold: bold))
+    }
+
+    private func pill(_ text: String, at point: CGPoint, fill: NSColor, bold: Bool) {
+        let textSize = size(of: text, bold: bold)
+        var box = CGRect(x: point.x, y: point.y, width: textSize.width + 40, height: textSize.height + 14)
+        box.origin.x = min(box.minX, bounds.maxX - box.width - 4)
+        fill.setFill()
+        NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2).fill()
+        (text as NSString).draw(at: CGPoint(x: box.minX + 20, y: box.minY + 7), withAttributes: attributes(bold: bold))
+    }
+
+    private func chip(icon: NSImage?, title: String, detail: String, over rect: CGRect) {
+        let titleSize = size(of: title, bold: true)
+        let detailSize = size(of: detail, bold: false)
+        let iconWidth: CGFloat = icon == nil ? 0 : 24
+        var box = CGRect(x: rect.minX, y: rect.maxY + 12,
+                         width: 20 + iconWidth + titleSize.width + 8 + detailSize.width, height: 30)
+        if box.maxY > bounds.maxY { box.origin.y = rect.minY - box.height - 12 }
+        box.origin.x = max(4, min(box.minX, bounds.maxX - box.width - 4))
+        Theme.panel.setFill()
+        NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
+        var x = box.minX + 10
+        if let icon {
+            icon.draw(in: CGRect(x: x, y: box.midY - 9, width: 18, height: 18))
+            x += iconWidth
+        }
+        let y = box.midY - titleSize.height / 2
+        (title as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attributes(bold: true))
+        (detail as NSString).draw(at: CGPoint(x: x + titleSize.width + 8, y: y),
+                                  withAttributes: attributes(bold: false, color: Theme.muted))
     }
 }

@@ -16,18 +16,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
     private var overlay: PointerOverlay?
-    private let ask = AskPanelController()
-    private let client = ClaudeClient()
-    private let appleClient = AppleClient()
-    private var streamTask: Task<Void, Never>?
-    private var current: ElementSnapshot?
+    private var active: ConversationController?
+    private var pinned: [ConversationController] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         hotKey = HotKey { [weak self] in Task { @MainActor in self?.beginPointing() } }
         if hotKey == nil { statusItem?.button?.title = "Kore (!)" }
-        ask.onSend = { [weak self] q in self?.send(question: q) }
-        ask.onCancel = { [weak self] in self?.streamTask?.cancel() }
     }
 
     private func buildMenu() {
@@ -85,73 +80,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func beginPointing() {
         guard overlay == nil else { return }
         guard ElementProbe.isTrusted(prompt: true) else { return }
+        if active?.isPinned == false { active?.setHidden(true) }
         let overlay = PointerOverlay()
         overlay.onConfirm = { [weak self] snap in self?.overlay = nil; self?.confirmed(snap) }
-        overlay.onCancel = { [weak self] in self?.overlay = nil }
+        overlay.onCancel = { [weak self] in
+            self?.overlay = nil
+            self?.active?.setHidden(false)
+        }
         self.overlay = overlay
         overlay.show()
     }
 
-    private func confirmed(_ snap: ElementSnapshot) {
-        current = snap
-        let cursor = CGPoint(x: snap.frame.midX, y: snap.frame.midY)
-        var rect = snap.frame
-        if rect.width < 8 || rect.height < 8 {
-            rect = CGRect(x: cursor.x - 240, y: cursor.y - 160, width: 480, height: 320)
+    /// A pinned answer stays; anything else from the last element goes.
+    private func retireActive() {
+        pinned.filter { !$0.isPinned }.forEach { $0.close() }
+        pinned.removeAll { !$0.isPinned }
+        guard let active else { return }
+        if active.isPinned {
+            active.releaseHighlight()
+            pinned.append(active)
+        } else {
+            active.close()
         }
-        Task { @MainActor in
-            var png: Data?
-            if Capture.hasPermission() { png = try? await Capture.png(of: rect) }
-            else { Capture.requestPermission() }
-            pendingPNG = png
-            ask.show(snapshot: snap, png: png)
-        }
+        self.active = nil
     }
 
-    private var pendingPNG: Data?
-
-    private func send(question: String) {
-        guard let snap = current else { return }
-        let choice = ModelChoice.current
-        let text = ContextFormatter.promptText(snap, question: question)
-        let turns = [ChatTurn(role: .user, text: text)]
-        let png = snap.isSecure ? nil : pendingPNG
-        let model = ask.model
-        model.answer = ""
-        model.status = ""
-        model.isStreaming = true
-        streamTask?.cancel()
-        switch choice.provider {
-        case .claude:
-            guard let key = Keychain.apiKey() else {
-                model.isStreaming = false
-                model.status = ClaudeError.noAPIKey.localizedDescription
-                return
+    private func confirmed(_ snap: ElementSnapshot) {
+        var snap = snap
+        var rect = snap.frame
+        // Too small to capture by itself; a padded capture could take in a password field nearby.
+        if rect.width < 8 || rect.height < 8 {
+            snap.maskedFrames = nil
+            rect = CGRect(x: rect.midX - 12, y: rect.midY - 12, width: 24, height: 24)
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let anchor = PanelPlacement.appKitRect(fromAX: rect, primaryHeight: primaryHeight)
+        Task { @MainActor in
+            var png: Data?
+            if let masked = snap.maskedFrames {
+                if Capture.hasPermission() { png = try? await Capture.png(of: rect, masking: masked) }
+                else { Capture.requestPermission() }
             }
-            let client = client
-            streamTask = Task { @MainActor in
-                do {
-                    let body = try RequestBuilder.body(model: choice.rawValue, turns: turns, pngBase64: png?.base64EncodedString())
-                    for try await chunk in client.stream(body: body, apiKey: key) { model.apply(chunk) }
-                } catch is CancellationError {
-                } catch {
-                    model.status = error.localizedDescription
-                }
-                model.isStreaming = false
-            }
-        case .apple:
-            let appleClient = appleClient
-            streamTask = Task { @MainActor in
-                do {
-                    for try await chunk in appleClient.stream(choice: choice, text: text, png: png) {
-                        model.apply(chunk)
-                    }
-                } catch is CancellationError {
-                } catch {
-                    model.status = error.localizedDescription
-                }
-                model.isStreaming = false
-            }
+            // The user started pointing again while the capture ran.
+            guard overlay == nil else { return }
+            retireActive()
+            let conversation = ConversationController(snapshot: snap, png: png, anchor: anchor)
+            active = conversation
+            conversation.showInput()
         }
     }
 }

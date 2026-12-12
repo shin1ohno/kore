@@ -1,0 +1,196 @@
+import AppKit
+import SwiftUI
+
+/// State shared by the input panel and the answer panel of one pointed-at element.
+@MainActor
+final class ConversationModel: ObservableObject {
+    @Published var conversation: Conversation
+    @Published var draft = ""
+    @Published var model: ModelChoice {
+        didSet { ModelChoice.current = model }
+    }
+    @Published var pinned = false
+
+    let icon: NSImage?
+    let thumbnail: NSImage?
+
+    var send: (String) -> Void = { _ in }
+    var stop: () -> Void = {}
+    var retry: (ModelChoice) -> Void = { _ in }
+    var close: () -> Void = {}
+
+    init(snapshot: ElementSnapshot, png: Data?) {
+        let conversation = Conversation(snapshot: snapshot, png: png)
+        self.conversation = conversation
+        model = ModelChoice.current
+        icon = NSRunningApplication(processIdentifier: snapshot.pid)?.icon
+        thumbnail = conversation.png.flatMap(NSImage.init(data:))
+    }
+
+    var hasImage: Bool { conversation.png != nil }
+}
+
+private final class KorePanel: NSPanel {
+    var onCancel: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
+}
+
+/// Owns the panels and the request for one pointed-at element.
+@MainActor
+final class ConversationController {
+    let model: ConversationModel
+
+    /// The element, in AppKit screen coordinates.
+    private let anchor: CGRect
+    private let screen: CGRect
+    private let highlight = HighlightWindow()
+    private var panel: KorePanel?
+    private var moveObserver: NSObjectProtocol?
+    private var task: Task<Void, Never>?
+    private var streamingID: UUID?
+    /// False once another element has been pointed at.
+    private var highlightActive = true
+    private let claude = ClaudeClient()
+    private let apple = AppleClient()
+
+    init(snapshot: ElementSnapshot, png: Data?, anchor: CGRect) {
+        model = ConversationModel(snapshot: snapshot, png: png)
+        self.anchor = anchor
+        let middle = CGPoint(x: anchor.midX, y: anchor.midY)
+        let found = NSScreen.screens.first { $0.frame.contains(middle) } ?? NSScreen.main
+        screen = found?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        model.send = { [weak self] in self?.send($0) }
+        model.stop = { [weak self] in self?.stop() }
+        model.retry = { [weak self] in self?.retry(with: $0) }
+        model.close = { [weak self] in self?.close() }
+    }
+
+    func showInput() {
+        present(AskView(model: model), size: nil, order: [.below, .above, .right, .left])
+    }
+
+    func close() {
+        task?.cancel()
+        removePanel()
+        highlight.hide()
+    }
+
+    /// Keeps a pinned answer on screen once the user points at something else.
+    func releaseHighlight() {
+        highlightActive = false
+        highlight.hide()
+    }
+
+    var isPinned: Bool { model.pinned && panel != nil }
+
+    /// Out of the way while the user points at something else.
+    func setHidden(_ hidden: Bool) {
+        if hidden {
+            panel?.orderOut(nil)
+            highlight.hide()
+        } else if let panel {
+            panel.makeKeyAndOrderFront(nil)
+            redrawConnector()
+        }
+    }
+
+    private func send(_ question: String) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isFirst = model.conversation.exchanges.isEmpty
+        guard !question.isEmpty, let id = model.conversation.ask(question, model: model.model) else { return }
+        model.draft = ""
+        if isFirst {
+            let height = min(620, screen.height - 2 * PanelPlacement.margin)
+            present(AnswerView(model: model), size: CGSize(width: 420, height: height),
+                    order: [.right, .left, .below, .above])
+        }
+        run(id, choice: model.model)
+    }
+
+    private func retry(with choice: ModelChoice) {
+        model.model = choice
+        guard let id = model.conversation.retry(with: choice) else { return }
+        run(id, choice: choice)
+    }
+
+    private func stop() {
+        task?.cancel()
+        if let streamingID { model.conversation.stop(streamingID) }
+    }
+
+    private func run(_ id: UUID, choice: ModelChoice) {
+        task?.cancel()
+        streamingID = id
+        let turns = model.conversation.turns()
+        let png = model.conversation.png
+        let model = model
+        let claude = claude, apple = apple
+        task = Task { @MainActor in
+            do {
+                let stream: AsyncThrowingStream<AnswerChunk, Error>
+                switch choice.provider {
+                case .claude:
+                    guard let key = Keychain.apiKey() else { throw ClaudeError.noAPIKey }
+                    let body = try RequestBuilder.body(model: choice.rawValue, turns: turns,
+                                                       pngBase64: png?.base64EncodedString())
+                    stream = claude.stream(body: body, apiKey: key)
+                case .apple:
+                    stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png)
+                }
+                for try await chunk in stream { model.conversation.apply(chunk, to: id) }
+                model.conversation.finish(id)
+            } catch is CancellationError {
+                model.conversation.stop(id)
+            } catch {
+                model.conversation.fail(id, error.localizedDescription)
+            }
+        }
+    }
+
+    private func removePanel() {
+        if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
+        moveObserver = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    private func present(_ view: some View, size: CGSize?, order: [PanelPlacement.Side]) {
+        removePanel()
+        let host = NSHostingView(rootView: view)
+        let size = size ?? host.fittingSize
+        let panel = KorePanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = host
+        panel.onCancel = { [weak self] in self?.close() }
+        let placed = PanelPlacement.place(anchor: anchor, size: size, screen: screen, order: order)
+        panel.setFrame(placed.frame, display: false)
+        self.panel = panel
+        if highlightActive { highlight.show(anchor: anchor, connector: placed.connector, on: fullScreen()) }
+        moveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redrawConnector() }
+        }
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func fullScreen() -> CGRect {
+        let middle = CGPoint(x: anchor.midX, y: anchor.midY)
+        return (NSScreen.screens.first { $0.frame.contains(middle) } ?? NSScreen.main)?.frame ?? screen
+    }
+
+    private func redrawConnector() {
+        guard let panel, highlightActive else { return }
+        highlight.show(anchor: anchor, connector: PanelPlacement.connector(anchor: anchor, panel: panel.frame),
+                       on: fullScreen())
+    }
+}

@@ -34,6 +34,13 @@ final class PanelPlacementTests: XCTestCase {
         XCTAssertTrue(screen.contains(r.frame))
     }
 
+    func testDraggedPanelGetsALineFromItsNewSide() {
+        let anchor = CGRect(x: 100, y: 100, width: 100, height: 40)
+        let right = CGRect(x: 300, y: 80, width: 200, height: 200)
+        XCTAssertEqual(PanelPlacement.connector(anchor: anchor, panel: right)?.from.x, 200)
+        XCTAssertNil(PanelPlacement.connector(anchor: anchor, panel: anchor.offsetBy(dx: 10, dy: 10)))
+    }
+
     func testAXConversionFlipsAroundThePrimaryDisplay() {
         let r = PanelPlacement.appKitRect(fromAX: CGRect(x: 10, y: 20, width: 30, height: 40), primaryHeight: 800)
         XCTAssertEqual(r, CGRect(x: 10, y: 740, width: 30, height: 40))

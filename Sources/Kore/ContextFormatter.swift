@@ -20,6 +20,11 @@ enum ContextFormatter {
         return "\(s.appName) / \(name)"
     }
 
+    /// The element's own name, for panel headers and the pointer chip.
+    static func shortName(_ s: ElementSnapshot) -> String {
+        clean(s.title) ?? clean(s.value).map { String($0.prefix(40)) } ?? roleName(s.role)
+    }
+
     static func friendlyRole(_ role: String?) -> String {
         guard let role, !role.isEmpty else { return "element" }
         return role.hasPrefix("AX") ? String(role.dropFirst(2)) : role
@@ -84,7 +89,12 @@ enum ContextFormatter {
         var rows = fields(s).map { field in
             Row(label: field.key.shown, text: field.key == .element ? roleName(s.role) : field.text)
         }
-        if hasImage { rows.append(Row(label: "画像", text: "指した部分の切り抜き 1 枚")) }
+        if hasImage {
+            let masked = s.maskedFrames?.isEmpty == false ? "（パスワード欄は塗りつぶし）" : ""
+            rows.append(Row(label: "画像", text: "指した部分の切り抜き 1 枚" + masked))
+        } else if s.maskedFrames == nil {
+            rows.append(Row(label: "画像", text: "送りません（パスワード欄が写らないと確認できないため）"))
+        }
         return rows
     }
 
