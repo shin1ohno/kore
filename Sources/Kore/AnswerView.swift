@@ -13,7 +13,10 @@ struct AnswerView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(conversation.exchanges) { ExchangeView(exchange: $0) }
+                        ForEach(conversation.exchanges) { exchange in
+                            ExchangeView(exchange: exchange,
+                                         act: exchange.id == conversation.exchanges.last?.id ? act : nil)
+                        }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(16)
@@ -27,6 +30,13 @@ struct AnswerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(PanelBackground())
         .onExitCommand(perform: model.close)
+    }
+
+    private func act(_ action: Failure.Action) {
+        switch action {
+        case .send(let choice): model.sendAgain(choice)
+        case .setAPIKey: model.setAPIKey()
+        }
     }
 
     private var header: some View {
@@ -97,6 +107,8 @@ struct AnswerView: View {
 
 struct ExchangeView: View {
     var exchange: Exchange
+    /// Nil for earlier questions, which can no longer be asked again.
+    var act: ((Failure.Action) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -118,15 +130,34 @@ struct ExchangeView: View {
             case .streaming: note("書いています…")
             case .stopped: note("止めました。")
             case .refused: note("この依頼には答えられないと返されました。")
-            case .failed(let message): note(message, color: Color(nsColor: Theme.color(0xFF9B8A)))
+            case .failed(let failure): card(failure)
             case .done: EmptyView()
             }
         }
         .font(.system(size: 14))
     }
 
-    private func note(_ text: String, color: Color = Theme.muted.ui) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(color).textSelection(.enabled)
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(Theme.muted.ui).textSelection(.enabled)
+    }
+
+    private func card(_ failure: Failure) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(failure.title).fontWeight(.bold)
+            Text(failure.message).foregroundStyle(Theme.muted.ui)
+            if !failure.detail.isEmpty { note(failure.detail) }
+            if let act {
+                ForEach(Array(failure.actions.enumerated()), id: \.offset) { index, action in
+                    Button { act(action) } label: {
+                        Text(action.label(after: exchange.model)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(KoreButtonStyle(prominent: index == 0))
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line.ui))
     }
 
     /// Inline Markdown only; line breaks stay as the model wrote them.

@@ -7,7 +7,7 @@ enum ClaudeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noAPIKey: return "No API key. Use the menu: Set API Key… (or set ANTHROPIC_API_KEY)."
+        case .noAPIKey: return "API キーがありません。"
         case .http(let code, let msg): return "HTTP \(code): \(msg)"
         case .api(let msg): return msg
         }

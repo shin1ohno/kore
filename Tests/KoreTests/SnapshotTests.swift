@@ -21,11 +21,16 @@ final class SnapshotTests: XCTestCase {
         model.conversation.apply(.append("この行だけでは原因は書かれていません。\n**期限 12/15** で「保留」の状態です。"), to: first)
         model.conversation.finish(first)
         let second = try XCTUnwrap(model.conversation.ask("次にやることは？", model: .applePCC))
-        model.conversation.fail(second, "Private Cloud Compute failed (ModelManagerError 1046).")
+        model.conversation.fail(second, Failure.of(AppleError.failed(.applePCC, "ModelManagerError 1046"),
+                                                  model: .applePCC, available: ModelChoice.allCases))
         model.draft = ""
         let answer = NSHostingView(rootView: AnswerView(model: model))
         answer.frame = CGRect(x: 0, y: 0, width: 420, height: 620)
         try write(answer, to: "\(dir)/answer.png")
+
+        let permissions = PermissionState(screen: true, accessibility: false)
+        try write(NSHostingView(rootView: OnboardingView(state: permissions, openSettings: {}, relaunch: {}, close: {})),
+                  to: "\(dir)/onboarding.png")
 
         let overlay = OverlayView(frame: CGRect(x: 0, y: 0, width: 900, height: 420))
         overlay.show(.element(snapshot), mouse: CGPoint(x: 520, y: 175), primaryHeight: 420)

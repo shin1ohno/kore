@@ -12,12 +12,9 @@ enum AppleError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupported: return "Apple models need macOS 27.2 or later."
+        case .unsupported: return "Apple のモデルは macOS 27.2 以降で使えます。"
         case .unavailable(let why): return why
-        case .failed(.applePCC, let code):
-            return "Private Cloud Compute failed (\(code)). Pick Apple on-device or Claude in the Model menu."
-        case .failed(_, let code):
-            return "The on-device model failed (\(code)). Pick Claude in the Model menu."
+        case .failed(_, let code): return code
         }
     }
 }
@@ -95,21 +92,21 @@ struct AppleClient {
             switch model.availability {
             case .available: break
             case .unavailable(let reason):
-                throw AppleError.unavailable("Private Cloud Compute is unavailable on this Mac right now (\(reason)).")
+                throw AppleError.unavailable("この Mac では今は使えません（\(reason)）。")
             }
             try await answer(model: model, text: text, png: png, continuation: continuation)
         case .sonnet, .opus:
-            throw AppleError.unavailable("Not an Apple model.")
+            throw AppleError.unavailable("Apple のモデルではありません。")
         }
     }
 
     @available(macOS 27.2, *)
     private static func describe(_ reason: SystemLanguageModel.Availability.UnavailableReason) -> String {
         switch reason {
-        case .deviceNotEligible: return "This Mac is not eligible for Apple Intelligence."
-        case .appleIntelligenceNotEnabled: return "Apple Intelligence is turned off. Turn it on in System Settings."
-        case .modelNotReady: return "The on-device model is not ready yet (still downloading). Try again later."
-        @unknown default: return "The on-device model is unavailable (\(reason))."
+        case .deviceNotEligible: return "この Mac は Apple Intelligence に対応していません。"
+        case .appleIntelligenceNotEnabled: return "Apple Intelligence がオフです。システム設定でオンにしてください。"
+        case .modelNotReady: return "モデルの準備中です（ダウンロード中）。少し待ってください。"
+        @unknown default: return "オンデバイスのモデルは使えません（\(reason)）。"
         }
     }
 
@@ -129,7 +126,7 @@ struct AppleClient {
         } catch where image != nil {
             // Drop whatever the failed attempt had already shown.
             continuation.yield(.replace(""))
-            continuation.yield(.notice("The image could not be sent to this model; answered from text only."))
+            continuation.yield(.notice("画像はこのモデルに送れなかったので、文字だけで答えました。"))
             try await stream(model: model, text: text, image: nil, continuation: continuation)
         }
     }

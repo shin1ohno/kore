@@ -73,4 +73,9 @@ final class HotKeyPreferenceTests: XCTestCase {
         XCTAssertNil(HotKeyPreference.from(keyCode: UInt16(kVK_ANSI_K), flags: [.shift], characters: "K"))
         XCTAssertNil(HotKeyPreference.from(keyCode: UInt16(kVK_Escape), flags: [.command], characters: "\u{1b}"))
     }
+
+    func testCommandAloneIsFlagged() {
+        XCTAssertEqual(HotKeyPreference.from(keyCode: 12, flags: [.command], characters: "q")?.isCommandOnly, true)
+        XCTAssertEqual(HotKeyPreference.from(keyCode: 49, flags: [.command, .shift], characters: " ")?.isCommandOnly, false)
+    }
 }
