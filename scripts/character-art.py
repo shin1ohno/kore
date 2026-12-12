@@ -63,9 +63,6 @@ def face(kind, cx, cy):
                 mark([(cx - 18, m - 4), (cx - 10, m - 12), (cx - 2, m - 4), (cx - 10, m + 4), (cx - 18, m - 4)])]
     if kind == "think":
         return [dot(left + 10, cy - 12), dot(right + 10, cy - 13), mark([(cx - 4, m), (cx + 16, m - 2)])]
-    if kind == "run":
-        return [dot(left + 14, cy), dot(right + 14, cy), mark([(left, cy - 18), (left + 26, cy - 10)]),
-                mark([(right + 2, cy - 10), (right + 28, cy - 18)])]
     if kind == "done":
         return [arc(left, cy + 4), arc(right, cy + 4), mark([(cx - 18, m - 4), (cx, m + 10), (cx + 18, m - 5)])]
     if kind == "oops":
@@ -76,28 +73,28 @@ def face(kind, cx, cy):
     raise ValueError(kind)
 
 
+def bean(kind):
+    """No arms or legs, only the body and its corner; its base is y = 276."""
+    body = pen([[(54, 224), (56, 176), (60, 140), (46, 100)],
+                [(46, 100), (80, 120), (112, 116), (172, 108), (228, 130), (256, 180), (246, 236), (208, 268),
+                 (150, 276), (94, 268), (62, 248), (54, 224)]], seed=16)
+    return [body] + face(kind, 152, 188 if kind == "hide" else 180)
+
+
 def sitting(kind):
-    """The squat shape; its base is y = 276."""
-    if kind == "point":
-        tip = [[(52, 208), (50, 156), (30, 104), (6, 40)], [(6, 40), (64, 88), (108, 104)]]
-    elif kind == "oops":
+    """The squat shape with its paws out; its base is y = 276."""
+    if kind == "oops":
         tip = [[(52, 208), (52, 164), (36, 148), (6, 160)], [(6, 160), (54, 130), (100, 118)]]
     elif kind == "done":
         tip = [[(52, 208), (54, 164), (58, 128), (38, 72)], [(38, 72), (80, 108), (112, 112)]]
     else:
         tip = [[(52, 208), (54, 164), (60, 138), (46, 100)], [(46, 100), (80, 120), (112, 116)]]
-    across = []
-    if kind == "hide":
-        tip = [[(52, 194), (54, 164), (60, 138), (46, 100)]] + tip[1:]
-        x, y = 52, 194
-        across = [[(52, 208), (x, y)], [(x, y), (x + 30, y - 12), (150, y - 20), (222, y - 18), (232, y),
-                                       (212, y + 12), (150, y + 14), (x + 28, y + 10), (x, y)]]
     start = tip[-1][-1]
-    body = pen([[(54, 276), (30, 262), (52, 246), (96, 250)], [(96, 250), (66, 244), (52, 208)]] + across + tip
+    body = pen([[(54, 276), (30, 262), (52, 246), (96, 250)], [(96, 250), (66, 244), (52, 208)]] + tip
                + [[start, (172, 108), (228, 130), (256, 180), (246, 232), (210, 250)],
                   [(210, 250), (252, 246), (274, 260), (250, 276), (206, 272), (160, 256), (110, 258), (54, 276)]],
                seed=16)
-    parts = [body] + face(kind, 152, 186 if kind == "hide" else 176)
+    parts = [body] + face(kind, 152, 176)
     if kind == "think":
         parts += [dot(248, 108, 6), dot(268, 92, 8), dot(292, 76, 9)]
     if kind == "oops":
@@ -153,19 +150,13 @@ SITTING = "-8 -15 336 298"
 LYING = "2 -93 336 298"
 
 
-def squash(sx, sy, lean=0):
-    return f"rotate({lean} 150 276) translate(150 276) scale({sx} {sy}) translate(-150 -276)"
-
-
 POSES = {
-    "wait": svg(sitting("wait"), SITTING),
-    "point": svg(sitting("point"), SITTING),
-    "hide": svg(sitting("hide"), SITTING),
+    "wait": svg(bean("wait"), SITTING),
+    "point": svg(bean("point"), SITTING),
+    "hide": svg(bean("hide"), SITTING),
     "think": svg(sitting("think"), SITTING),
     "done": svg(sitting("done"), SITTING),
     "oops": svg(sitting("oops"), SITTING),
-    "hopLow": svg(sitting("run"), SITTING, squash(1.08, 0.82)),
-    "hopHigh": svg(sitting("run"), SITTING, "translate(0 -24) " + squash(0.9, 1.08, 9)),
     "stretch": svg(stretch(), LYING),
     "sleep": svg(asleep(), LYING),
 }

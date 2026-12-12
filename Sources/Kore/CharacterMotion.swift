@@ -3,21 +3,34 @@ import Foundation
 
 /// Where the character is while it follows the pointer. Global AppKit coordinates (y up);
 /// `position` is the middle of the image's bottom edge.
+///
+/// It arrives in four beats: peeks over the top edge, gathers itself, dives past the spot and
+/// wobbles to rest. After that it trails the pointer on a loose spring.
 struct CharacterMotion {
-    static let entryDuration = 0.6
+    static let peekEnd = 0.3
+    static let gatherEnd = 0.48
+    static let diveEnd = 0.96
+    static let entryDuration = 1.36
     static let size = CGSize(width: 84, height: 74.5)
 
     private(set) var position: CGPoint
+    /// Positive is flat and wide, negative tall and thin.
+    private(set) var squash = 0.0
+    /// Radians, anticlockwise.
+    private(set) var tilt = 0.0
     private(set) var facingLeft = false
     private(set) var isMoving = false
-    private let start: CGPoint
-    private var elapsed: Double
+    private var velocity = CGVector.zero
+    private var elapsed = 0.0
+    private let screen: CGRect
+    private let reduceMotion: Bool
 
-    /// Runs in from the top middle of `screen`; with reduced motion it is simply there.
+    /// Comes in over the top middle of `screen`; with reduced motion it is simply at the target.
     init(screen: CGRect, target: CGPoint, reduceMotion: Bool) {
-        start = CGPoint(x: screen.midX, y: screen.maxY - Self.size.height)
-        position = reduceMotion ? target : start
-        elapsed = reduceMotion ? Self.entryDuration : 0
+        self.screen = screen
+        self.reduceMotion = reduceMotion
+        position = reduceMotion ? target : CGPoint(x: screen.midX, y: screen.maxY)
+        if reduceMotion { elapsed = Self.entryDuration }
     }
 
     /// Below and right of the pointer, under its label; flipped at the screen's edges.
@@ -32,29 +45,71 @@ struct CharacterMotion {
     mutating func step(_ dt: Double, target: CGPoint) {
         guard dt > 0 else { return }
         let old = position
-        if elapsed < Self.entryDuration {
-            elapsed += dt
-            let t = min(1, elapsed / Self.entryDuration)
-            let eased = 1 - pow(1 - t, 3)
-            // Three hops that get smaller on the way.
-            let hop = abs(sin(t * .pi * 3)) * 26 * (1 - t)
-            position = CGPoint(x: start.x + (target.x - start.x) * eased,
-                               y: start.y + (target.y - start.y) * eased + hop)
+        if reduceMotion {
+            position = target
         } else {
-            let share = 1 - exp(-dt * 12)
-            position = CGPoint(x: old.x + (target.x - old.x) * share, y: old.y + (target.y - old.y) * share)
+            elapsed += dt
+            if elapsed < Self.diveEnd {
+                enter(target: target)
+            } else {
+                follow(dt, target: target)
+            }
         }
         let dx = position.x - old.x
-        isMoving = elapsed < Self.entryDuration || hypot(dx, position.y - old.y) / dt > 60
+        isMoving = !reduceMotion && (elapsed < Self.diveEnd || speed > 60)
         if dx < -0.5 { facingLeft = true } else if dx > 0.5 { facingLeft = false }
+    }
+
+    private var speed: Double { hypot(velocity.dx, velocity.dy) }
+
+    private mutating func enter(target: CGPoint) {
+        let peek = screen.maxY - Self.size.height * 0.85
+        let gathered = screen.maxY - Self.size.height * 0.6
+        tilt = 0
+        if elapsed < Self.peekEnd {
+            let t = elapsed / Self.peekEnd
+            position = CGPoint(x: screen.midX, y: screen.maxY + (peek - screen.maxY) * Self.easeOut(t))
+            squash = 0
+        } else if elapsed < Self.gatherEnd {
+            let t = Self.easeOut((elapsed - Self.peekEnd) / (Self.gatherEnd - Self.peekEnd))
+            position = CGPoint(x: screen.midX, y: peek + (gathered - peek) * t)
+            squash = 0.22 * t
+        } else {
+            let t = (elapsed - Self.gatherEnd) / (Self.diveEnd - Self.gatherEnd)
+            // Across slowly in and out, down with a spring that passes the mark: an arc, not a line.
+            position = CGPoint(x: screen.midX + (target.x - screen.midX) * t * t * (3 - 2 * t),
+                               y: gathered + (target.y - gathered) * Self.backOut(t))
+            squash = 0.22 * max(0, 1 - t * 4) - 0.3 * sin(.pi * t)
+        }
+    }
+
+    private mutating func follow(_ dt: Double, target: CGPoint) {
+        velocity.dx += (170 * (target.x - position.x) - 17 * velocity.dx) * dt
+        velocity.dy += (170 * (target.y - position.y) - 17 * velocity.dy) * dt
+        position.x += velocity.dx * dt
+        position.y += velocity.dy * dt
+        let stretch = min(0.22, speed / 3500)
+        squash = abs(velocity.dy) > abs(velocity.dx) ? -stretch : stretch
+        let landed = elapsed - Self.diveEnd
+        if elapsed < Self.entryDuration { squash += 0.34 * exp(-8 * landed) * sin(20 * landed) }
+        tilt = max(-0.2, min(0.2, -velocity.dx / 4000))
+    }
+
+    private static func easeOut(_ t: Double) -> Double { 1 - pow(1 - t, 3) }
+
+    private static func backOut(_ t: Double) -> Double {
+        let back = 1.3
+        return 1 + (back + 1) * pow(t - 1, 3) + back * pow(t - 1, 2)
     }
 
     /// Snaps onto the target once it is as good as there, so the caller can stop its timer.
     mutating func settle(at target: CGPoint) -> Bool {
-        guard elapsed >= Self.entryDuration, hypot(target.x - position.x, target.y - position.y) < 0.5 else {
-            return false
-        }
+        guard elapsed >= Self.entryDuration, speed < 8,
+              hypot(target.x - position.x, target.y - position.y) < 0.5 else { return false }
         position = target
+        velocity = .zero
+        squash = 0
+        tilt = 0
         isMoving = false
         return true
     }
@@ -76,6 +131,14 @@ enum CharacterMood {
         case .failed, .refused: return .oops
         case .done where idle < stretchSeconds: return .stretch
         case .done, .stopped, nil: return idle < sleepSeconds ? .wait : .sleep
+        }
+    }
+
+    /// The bean it is while following or waiting; arms and legs come out to do something.
+    static func hasLimbs(_ pose: CharacterPose) -> Bool {
+        switch pose {
+        case .wait, .point, .hide: return false
+        case .think, .done, .oops, .stretch, .sleep: return true
         }
     }
 }
