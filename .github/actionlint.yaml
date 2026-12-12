@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # GitHub-hosted arm64 macOS image with Xcode 27 (actions/runner-images xcode-27-arm64)
+  labels:
+    - xcode-27
