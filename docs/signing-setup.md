@@ -63,15 +63,14 @@ gh secret list --env release -R shin1ohno/kore
 
 ## 6. 初回リリース
 
-1. PR #1 → #2 → #3 の順に Web UI でマージします（手動実行できるのは `main` にある workflow だけです）。
-2. 実行します。
+1. 実行します（workflow は `main` にあります）。
 
    ```
    gh workflow run release.yml -R shin1ohno/kore --ref main -f version=0.1.0
    ```
 
-3. Actions の画面で environment `release` を承認します。
-4. Releases の `Kore-0.1.0.dmg` を入れて起動し、アクセシビリティと画面収録を一度だけ許可します。
+2. Actions の画面で environment `release` を承認します。
+3. Releases の `Kore-0.1.0.dmg` を入れて起動し、アクセシビリティと画面収録を一度だけ許可します。
 
 ## （参考）TestFlight 用の準備
 
