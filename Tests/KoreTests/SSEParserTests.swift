@@ -30,13 +30,13 @@ final class SSEParserTests: XCTestCase {
 
     func testExtractsTextAndStop() {
         let events = stream.split(separator: "\n", omittingEmptySubsequences: true).compactMap { SSEParser.parse(line: String($0)) }
-        XCTAssertEqual(events, [.text("Hel"), .text("lo \"世界\""), .stop(reason: "end_turn")])
+        XCTAssertEqual(events, [.text("Hel"), .text("lo \"世界\""), .blockStop, .stop(reason: "end_turn")])
     }
     func testIgnoresNonDataAndMalformed() {
         XCTAssertNil(SSEParser.parse(line: "event: ping"))
         XCTAssertNil(SSEParser.parse(line: ""))
         XCTAssertNil(SSEParser.parse(line: "data: {not json"))
-        XCTAssertNil(SSEParser.parse(line: "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\"}}"))
+        XCTAssertNil(SSEParser.parse(line: "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"signature_delta\",\"signature\":\"s\"}}"))
     }
     func testErrorEvent() {
         let line = "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"
