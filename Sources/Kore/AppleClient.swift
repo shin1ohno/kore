@@ -8,12 +8,32 @@ import FoundationModels
 enum AppleError: LocalizedError {
     case unsupported
     case unavailable(String)
+    case failed(ModelChoice, String)
 
     var errorDescription: String? {
         switch self {
         case .unsupported: return "Apple models need macOS 27.2 or later."
         case .unavailable(let why): return why
+        case .failed(.applePCC, let code):
+            return "Private Cloud Compute failed (\(code)). Pick Apple on-device or Claude in the Model menu."
+        case .failed(_, let code):
+            return "The on-device model failed (\(code)). Pick Claude in the Model menu."
         }
+    }
+}
+
+enum ErrorCode {
+    /// The innermost "Domain Code" of an error chain. Foundation Models wraps the useful code
+    /// (for example ModelManagerError 1046) under generic outer errors.
+    static func innermost(_ error: Error) -> String {
+        var current = error as NSError
+        for _ in 0..<8 {
+            let many = current.userInfo[NSMultipleUnderlyingErrorsKey] as? [Error]
+            guard let next = many?.first ?? (current.userInfo[NSUnderlyingErrorKey] as? Error) else { break }
+            current = next as NSError
+        }
+        let domain = current.domain.split(separator: ".").last.map(String.init) ?? current.domain
+        return "\(domain) \(current.code)"
     }
 }
 
@@ -38,8 +58,12 @@ struct AppleClient {
                     }
                     #endif
                     throw AppleError.unsupported
-                } catch {
+                } catch let error as AppleError {
                     continuation.finish(throwing: error)
+                } catch is CancellationError {
+                    continuation.finish(throwing: CancellationError())
+                } catch {
+                    continuation.finish(throwing: AppleError.failed(choice, ErrorCode.innermost(error)))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
