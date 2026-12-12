@@ -21,6 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var onboarding = Onboarding()
     private var recorder: HotKeyRecorder?
 
+    func applicationWillTerminate(_ notification: Notification) {
+        ClaudeCodeSession.terminateAll()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildEditMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

@@ -18,6 +18,7 @@ struct Exchange: Equatable, Identifiable {
     var model: ModelChoice
     var answer = ""
     var notice = ""
+    var activity = ""
     var state = State.streaming
 
     /// Whether this exchange is replayed to the model with later questions.
@@ -60,8 +61,11 @@ struct Conversation {
     mutating func apply(_ chunk: AnswerChunk, to id: UUID) {
         updateStreaming(id) { exchange in
             switch chunk {
-            case .append(let text): exchange.answer += text
+            case .append(let text):
+                exchange.answer += text
+                exchange.activity = ""
             case .replace(let text): exchange.answer = text
+            case .activity(let what): exchange.activity = what
             case .notice(let note): exchange.notice = note
             case .refused: exchange.state = .refused
             }

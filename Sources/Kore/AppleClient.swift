@@ -95,7 +95,7 @@ struct AppleClient {
                 throw AppleError.unavailable("この Mac では今は使えません（\(reason)）。")
             }
             try await answer(model: model, text: text, png: png, continuation: continuation)
-        case .sonnet, .opus:
+        case .sonnet, .opus, .claudeCode:
             throw AppleError.unavailable("Apple のモデルではありません。")
         }
     }

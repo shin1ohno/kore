@@ -31,7 +31,7 @@ final class AppleClientLiveTests: XCTestCase {
             switch chunk {
             case .append(let t): answer += t; chunks += 1
             case .replace(let t): answer = t; chunks += 1
-            case .notice: break
+            case .notice, .activity: break
             case .refused: XCTFail("the model declined")
             }
         }

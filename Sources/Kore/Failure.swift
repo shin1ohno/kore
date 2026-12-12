@@ -38,6 +38,12 @@ struct Failure: Equatable {
             case .applePCC:
                 title = "Private Cloud Compute が応答しません"
                 actions = [.send(.appleOnDevice), .send(.sonnet)]
+            case .claudeCode:
+                title = "Claude Code に聞けませんでした"
+                if case ClaudeCodeError.notLoggedIn = error {
+                    message = "ターミナルで claude を起動し、/login でログインしてから送り直してください。"
+                }
+                actions = [.send(model), .send(.sonnet)]
             case .appleOnDevice:
                 title = "オンデバイスのモデルで答えられませんでした"
                 actions = [.send(.sonnet)]

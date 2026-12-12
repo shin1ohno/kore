@@ -38,6 +38,12 @@ Kore reads the key from the macOS Keychain (menu: 「API キー…」, service `
 
 The model defaults to `claude-sonnet-5-5`; the menu (the 「これ」 status item) can switch to `claude-opus-5-5`. 「ホットキーを変える…」 changes the shortcut.
 
+## Claude Code
+
+If `claude` is installed, the model list also offers **Claude Code**. Kore runs `claude -p` through your login shell and leaves permissions, model, hooks and MCP connectors to your own Claude Code settings, so it can do whatever your settings allow without asking, including running commands, editing files and writing through connectors. Text on the screen could try to steer it; choose it with that in mind. Anything that would need a confirmation is denied, and the panel shows how to continue with `claude --resume` in a terminal. Conversations are saved in Claude Code's session history, including what was read from the screen.
+
+One process serves a conversation and its follow-ups; it ends when the panel closes, on 「止める」, after ten idle minutes, or when Kore quits. `KORE_LIVE_CLAUDE_CODE=1 swift test --filter ClaudeCodeTests` exercises the real CLI.
+
 ## Apple models
 
 On macOS 27.2 or later the model list also offers Apple's Foundation Models:
@@ -49,4 +55,4 @@ Both receive the element screenshot. If a request with the image fails, Kore ret
 
 ## Layout
 
-Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ElementNode`, `Conversation`, `PanelPlacement`, `HotKeyPreference`, `Failure`, `ModelChoice`, `Deltas`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskView`, `AnswerView`, `ConversationController`, `Onboarding`, `HotKeyRecorder`, `ClaudeClient`, `AppleClient`, `Keychain`.
+Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ElementNode`, `Conversation`, `PanelPlacement`, `HotKeyPreference`, `Failure`, `ModelChoice`, `Deltas`, `ClaudeCodeParser`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskView`, `AnswerView`, `ConversationController`, `Onboarding`, `HotKeyRecorder`, `ClaudeClient`, `ClaudeCodeSession`, `AppleClient`, `Keychain`.

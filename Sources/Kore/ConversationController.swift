@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// State shared by the input panel and the answer panel of one pointed-at element.
@@ -64,6 +65,8 @@ final class ConversationController {
     private var highlightActive = true
     private let claude = ClaudeClient()
     private let apple = AppleClient()
+    private var claudeCode: ClaudeCodeSession?
+    private var modelObserver: AnyCancellable?
 
     init(snapshot: ElementSnapshot, png: Data?, anchor: CGRect) {
         model = ConversationModel(snapshot: snapshot, png: png)
@@ -90,10 +93,13 @@ final class ConversationController {
 
     func showInput() {
         present(AskView(model: model), size: nil, order: [.below, .above, .right, .left])
+        // Claude Code takes a few seconds to start, so it starts while the question is typed.
+        modelObserver = model.$model.sink { [weak self] in self?.warmUp($0) }
     }
 
     func close() {
         task?.cancel()
+        endClaudeCode()
         removePanel()
         highlight.hide()
     }
@@ -139,6 +145,7 @@ final class ConversationController {
 
     private func stop() {
         task?.cancel()
+        endClaudeCode()
         if let streamingID { model.conversation.stop(streamingID) }
     }
 
@@ -149,6 +156,7 @@ final class ConversationController {
         let png = model.conversation.png
         let model = model
         let claude = claude, apple = apple
+        let history = model.conversation.exchanges.dropLast().filter(\.isHistory).map(\.id)
         task = Task { @MainActor in
             do {
                 let stream: AsyncThrowingStream<AnswerChunk, Error>
@@ -158,17 +166,48 @@ final class ConversationController {
                     let body = try RequestBuilder.body(model: choice.rawValue, turns: turns,
                                                        pngBase64: png?.base64EncodedString())
                     stream = claude.stream(body: body, apiKey: key)
+                case .claudeCode:
+                    stream = try claudeCodeStream(turns: turns, png: png, history: history)
                 case .apple:
                     stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png)
                 }
                 for try await chunk in stream { model.conversation.apply(chunk, to: id) }
                 model.conversation.finish(id)
+                if choice.provider == .claudeCode, !Task.isCancelled { claudeCode?.answered.append(id) }
             } catch is CancellationError {
                 model.conversation.stop(id)
             } catch {
+                if choice.provider == .claudeCode { endClaudeCode() }
                 model.conversation.fail(id, Failure.of(error, model: choice))
             }
         }
+    }
+
+    /// Keeps using the process only while it remembers exactly the history; otherwise a new one
+    /// gets the whole conversation again.
+    private func claudeCodeStream(turns: [ChatTurn], png: Data?,
+                                  history: [UUID]) throws -> AsyncThrowingStream<AnswerChunk, Error> {
+        let remembers = claudeCode?.isAlive == true && claudeCode?.answered == history
+        if !remembers { endClaudeCode() }
+        let session = try claudeCode ?? ClaudeCodeSession()
+        claudeCode = session
+        let followUp = remembers && !history.isEmpty
+        let text = followUp ? turns.last?.text ?? "" : Conversation.flattened(turns)
+        return session.send(try ClaudeCodeCommand.message(text: text, png: followUp ? nil : png))
+    }
+
+    private func warmUp(_ choice: ModelChoice) {
+        guard model.conversation.exchanges.isEmpty else { return }
+        if choice != .claudeCode {
+            endClaudeCode()
+        } else if claudeCode?.isAlive != true {
+            claudeCode = try? ClaudeCodeSession()
+        }
+    }
+
+    private func endClaudeCode() {
+        claudeCode?.terminate()
+        claudeCode = nil
     }
 
     /// The answer panel, as opposed to the input panel, has the character on it.
