@@ -34,13 +34,14 @@ final class SnapshotTests: XCTestCase {
 
         let overlay = OverlayView(frame: CGRect(x: 0, y: 0, width: 900, height: 420))
         overlay.show(.element(snapshot), mouse: CGPoint(x: 520, y: 175), primaryHeight: 420)
-        overlay.place(character: .point, frame: CharacterMotion.size.rect(at: CGPoint(x: 540, y: 70)), mirrored: false)
+        let resting = CharacterMotion(screen: overlay.bounds, target: CGPoint(x: 582, y: 70), reduceMotion: true)
+        overlay.place(character: .point, motion: resting, mirrored: false)
         try write(overlay, to: "\(dir)/overlay.png")
 
         let sheet = NSView(frame: CGRect(x: 0, y: 0, width: 640, height: 260))
         for (index, pose) in CharacterPose.allCases.enumerated() {
-            let view = CharacterView(frame: CGRect(x: (index % 5) * 128, y: 130 - (index / 5) * 120,
-                                                   width: 104, height: 92))
+            let view = CharacterView(frame: CharacterView.padded(
+                CGRect(x: (index % 4) * 160 + 28, y: 140 - (index / 4) * 120, width: 104, height: 92)))
             view.pose = pose
             sheet.addSubview(view)
         }
@@ -59,8 +60,4 @@ final class SnapshotTests: XCTestCase {
         let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: URL(fileURLWithPath: path))
     }
-}
-
-private extension CGSize {
-    func rect(at origin: CGPoint) -> CGRect { CGRect(origin: origin, size: self) }
 }
