@@ -157,6 +157,8 @@ final class ConversationController {
         let model = model
         let claude = claude, apple = apple
         let history = model.conversation.exchanges.dropLast().filter(\.isHistory).map(\.id)
+        // Another model's answer is one the process never saw, so it could not be used again.
+        if choice.provider != .claudeCode { endClaudeCode() }
         task = Task { @MainActor in
             do {
                 let stream: AsyncThrowingStream<AnswerChunk, Error>
@@ -167,13 +169,12 @@ final class ConversationController {
                                                        pngBase64: png?.base64EncodedString())
                     stream = claude.stream(body: body, apiKey: key)
                 case .claudeCode:
-                    stream = try claudeCodeStream(turns: turns, png: png, history: history)
+                    stream = try claudeCodeStream(turns: turns, png: png, history: history, id: id)
                 case .apple:
                     stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png)
                 }
                 for try await chunk in stream { model.conversation.apply(chunk, to: id) }
                 model.conversation.finish(id)
-                if choice.provider == .claudeCode, !Task.isCancelled { claudeCode?.answered.append(id) }
             } catch is CancellationError {
                 model.conversation.stop(id)
             } catch {
@@ -185,15 +186,16 @@ final class ConversationController {
 
     /// Keeps using the process only while it remembers exactly the history; otherwise a new one
     /// gets the whole conversation again.
-    private func claudeCodeStream(turns: [ChatTurn], png: Data?,
-                                  history: [UUID]) throws -> AsyncThrowingStream<AnswerChunk, Error> {
+    private func claudeCodeStream(turns: [ChatTurn], png: Data?, history: [UUID],
+                                  id: UUID) throws -> AsyncThrowingStream<AnswerChunk, Error> {
         let remembers = claudeCode?.isAlive == true && claudeCode?.answered == history
         if !remembers { endClaudeCode() }
         let session = try claudeCode ?? ClaudeCodeSession()
         claudeCode = session
         let followUp = remembers && !history.isEmpty
         let text = followUp ? turns.last?.text ?? "" : Conversation.flattened(turns)
-        return session.send(try ClaudeCodeCommand.message(text: text, png: followUp ? nil : png))
+        return session.send(try ClaudeCodeCommand.message(text: text, png: followUp ? nil : png),
+                            history: history, id: id)
     }
 
     private func warmUp(_ choice: ModelChoice) {

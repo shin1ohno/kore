@@ -18,11 +18,15 @@ enum ClaudeCodeError: LocalizedError, Equatable {
 enum ClaudeCodeCommand {
     static let shell = "/bin/zsh"
 
-    /// A login shell, because an app started from Finder has neither the user's PATH nor their variables.
+    /// A login shell that also reads .zshrc, because an app started from Finder has neither the user's
+    /// PATH nor their variables. Not an interactive one: that ignores SIGTERM while it starts, so 止める
+    /// would be lost and claude would still run the message already waiting for it.
+    static let launch = #"rc="${ZDOTDIR:-$HOME}/.zshrc"; [ -f "$rc" ] && source "$rc" </dev/null >/dev/null 2>&1; exec claude "$@""#
+
     /// Permissions, model, hooks and connectors come from the user's own settings; nobody can answer a
     /// prompt from here, so anything that would ask is denied.
     static let arguments = [
-        "-lic", "exec claude \"$@\"", "kore",
+        "-lc", launch, "kore",
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--include-partial-messages", "--permission-prompts", "none",
         "--append-system-prompt", systemPrompt,

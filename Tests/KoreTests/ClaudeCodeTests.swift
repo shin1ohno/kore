@@ -97,6 +97,58 @@ final class ClaudeCodeTests: XCTestCase {
         XCTAssertFalse(session.isAlive)
     }
 
+    @MainActor
+    func testRemembersTheHistoryItWasStartedWith() async throws {
+        let reply = #"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#
+        let session = try ClaudeCodeSession(executable: "/bin/sh", arguments: ["-c", "read line; echo '\(reply)'; sleep 5"],
+                                            directory: FileManager.default.temporaryDirectory)
+        defer { session.terminate() }
+        let earlier = UUID(), asked = UUID()
+        for try await _ in session.send(Data("1\n".utf8), history: [earlier], id: asked) {}
+        XCTAssertEqual(session.answered, [earlier, asked])
+    }
+
+    /// 止める right after sending, while the shell is still reading its startup files.
+    @MainActor
+    func testStoppingDuringStartupNeverReachesClaude() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let marker = dir.appendingPathComponent("acted")
+        let claude = dir.appendingPathComponent("claude")
+        try "#!/bin/sh\nread line && echo \"$line\" > '\(marker.path)'\n".write(to: claude, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
+        try "sleep 1\nexport PATH='\(dir.path)':$PATH\n"
+            .write(to: dir.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        let environment = ["ZDOTDIR": dir.path, "HOME": dir.path, "PATH": "/usr/bin:/bin"]
+
+        let session = try ClaudeCodeSession(directory: dir, environment: environment)
+        _ = session.send(Data("send the email\n".utf8))
+        try await Task.sleep(for: .milliseconds(300))
+        session.terminate()
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    /// The same fake, left alone, does receive it.
+    @MainActor
+    func testLaunchScriptReachesClaudeFromZshrcPath() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let claude = dir.appendingPathComponent("claude")
+        let reply = #"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#
+        try "#!/bin/sh\nread line; echo '\(reply)'\n".write(to: claude, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
+        try "export PATH='\(dir.path)':$PATH\n".write(to: dir.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        let session = try ClaudeCodeSession(
+            directory: dir, environment: ["ZDOTDIR": dir.path, "HOME": dir.path, "PATH": "/usr/bin:/bin"])
+        defer { session.terminate() }
+        var chunks: [AnswerChunk] = []
+        for try await chunk in session.send(Data("1\n".utf8)) { chunks.append(chunk) }
+        XCTAssertEqual(chunks, [.append("ok")])
+    }
+
     /// Runs against the real Claude Code on this Mac: KORE_LIVE_CLAUDE_CODE=1 swift test.
     @MainActor
     func testLiveImageQuestionAndFollowUp() async throws {
