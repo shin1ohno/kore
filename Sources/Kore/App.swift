@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overlay: PointerOverlay?
     private let ask = AskPanelController()
     private let client = ClaudeClient()
+    private let appleClient = AppleClient()
     private var streamTask: Task<Void, Never>?
     private var current: ElementSnapshot?
 
@@ -36,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Point and ask (⌥Space)", action: #selector(menuAsk), keyEquivalent: "")
         let modelItem = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for m in ModelChoice.allCases {
+        for m in ModelChoice.available {
             let mi = NSMenuItem(title: m.title, action: #selector(pickModel(_:)), keyEquivalent: "")
             mi.representedObject = m.rawValue
             mi.state = m == ModelChoice.current ? .on : .off
@@ -111,27 +112,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func send(question: String) {
         guard let snap = current else { return }
-        guard let key = Keychain.apiKey() else {
-            ask.model.status = ClaudeError.noAPIKey.localizedDescription
-            return
-        }
+        let choice = ModelChoice.current
         let text = ContextFormatter.promptText(snap, question: question)
-        let b64 = snap.isSecure ? nil : pendingPNG?.base64EncodedString()
+        let png = snap.isSecure ? nil : pendingPNG
         let model = ask.model
         model.answer = ""
         model.status = ""
         model.isStreaming = true
         streamTask?.cancel()
-        let client = client
-        streamTask = Task { @MainActor in
-            do {
-                let body = try RequestBuilder.body(model: ModelChoice.current.rawValue, text: text, pngBase64: b64)
-                for try await chunk in client.stream(body: body, apiKey: key) { model.answer += chunk }
-            } catch is CancellationError {
-            } catch {
-                model.status = error.localizedDescription
+        switch choice.provider {
+        case .claude:
+            guard let key = Keychain.apiKey() else {
+                model.isStreaming = false
+                model.status = ClaudeError.noAPIKey.localizedDescription
+                return
             }
-            model.isStreaming = false
+            let client = client
+            streamTask = Task { @MainActor in
+                do {
+                    let body = try RequestBuilder.body(model: choice.rawValue, text: text, pngBase64: png?.base64EncodedString())
+                    for try await chunk in client.stream(body: body, apiKey: key) { model.answer += chunk }
+                } catch is CancellationError {
+                } catch {
+                    model.status = error.localizedDescription
+                }
+                model.isStreaming = false
+            }
+        case .apple:
+            let appleClient = appleClient
+            streamTask = Task { @MainActor in
+                do {
+                    for try await chunk in appleClient.stream(choice: choice, text: text, png: png) {
+                        switch chunk {
+                        case .append(let t): model.answer += t
+                        case .replace(let t): model.answer = t
+                        case .notice(let n): model.status = n
+                        }
+                    }
+                } catch is CancellationError {
+                } catch {
+                    model.status = error.localizedDescription
+                }
+                model.isStreaming = false
+            }
         }
     }
 }

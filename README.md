@@ -36,6 +36,15 @@ Kore reads the key from the macOS Keychain (menu: "Set API Key…", service `be.
 
 The model defaults to `claude-sonnet-5-5`; the menu can switch to `claude-opus-5-5`.
 
+## Apple models
+
+On macOS 27.2 or later the Model menu also offers Apple's Foundation Models:
+
+- **Apple on-device**: runs on this Mac; the screenshot and text never leave it; no API key. Needs Apple Intelligence turned on.
+- **Apple Private Cloud Compute**: the screenshot and text are sent to Apple. It can report "unavailable" (for example `systemNotReady`) or fail at request time depending on the Mac.
+
+Both receive the element screenshot. If a request with the image fails, Kore retries with text only and says so in the status line. `AppleClientLiveTests` exercises the real on-device model: `KORE_LIVE_APPLE=1 swift test --filter AppleClientLiveTests`. Building needs the Xcode 27 SDK.
+
 ## Layout
 
-Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ModelChoice`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskPanel`, `ClaudeClient`, `Keychain`.
+Pure logic (no AppKit, covered by `swift test`): `SecureFieldRule`, `ContextFormatter`, `RequestBuilder`, `SSEParser`, `ElementSnapshot`, `ModelChoice`, `Deltas`. UI and system glue: `App`, `HotKey`, `PointerOverlay`, `ElementProbe`, `Capture`, `AskPanel`, `ClaudeClient`, `AppleClient`, `Keychain`.
