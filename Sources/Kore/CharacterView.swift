@@ -33,6 +33,8 @@ final class CharacterView: NSView {
 @MainActor
 final class CharacterPerch {
     static let size = CGSize(width: 104, height: 92)
+    /// How far its feet reach over the panel's edge.
+    static let overlap: CGFloat = 3
 
     private let window: NSPanel
     private let view = CharacterView(frame: CGRect(origin: .zero, size: CharacterPerch.size))
@@ -67,7 +69,7 @@ final class CharacterPerch {
     }
 
     func attach(to panel: NSWindow) {
-        let top = CGPoint(x: panel.frame.maxX - Self.size.width - 36, y: panel.frame.maxY - 3)
+        let top = CGPoint(x: panel.frame.maxX - Self.size.width - 36, y: panel.frame.maxY - Self.overlap)
         window.setFrameOrigin(top)
         panel.addChildWindow(window, ordered: .above)
     }

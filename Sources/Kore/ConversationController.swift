@@ -197,12 +197,14 @@ final class ConversationController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = host
         panel.onCancel = { [weak self] in self?.close() }
-        var room = screen
-        if isAnswering { room.size.height -= CharacterPerch.size.height }
-        let placed = PanelPlacement.place(anchor: anchor, size: size, screen: room, order: order)
-        panel.setFrame(placed.frame, display: false)
+        // Placed as one box with the character on top, so neither covers the element.
+        let headroom = isAnswering ? CharacterPerch.size.height - CharacterPerch.overlap : 0
+        let box = PanelPlacement.place(anchor: anchor, size: CGSize(width: size.width, height: size.height + headroom),
+                                       screen: screen, order: order).frame
+        let frame = CGRect(origin: box.origin, size: size)
+        panel.setFrame(frame, display: false)
         self.panel = panel
-        if highlightActive { highlight.show(anchor: anchor, connector: placed.connector, on: fullScreen()) }
+        if highlightActive { highlight.show(anchor: anchor, connector: PanelPlacement.connector(anchor: anchor, panel: frame), on: fullScreen()) }
         moveObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
         ) { [weak self] _ in

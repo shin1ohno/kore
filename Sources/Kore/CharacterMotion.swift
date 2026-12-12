@@ -49,6 +49,16 @@ struct CharacterMotion {
         if dx < -0.5 { facingLeft = true } else if dx > 0.5 { facingLeft = false }
     }
 
+    /// Snaps onto the target once it is as good as there, so the caller can stop its timer.
+    mutating func settle(at target: CGPoint) -> Bool {
+        guard elapsed >= Self.entryDuration, hypot(target.x - position.x, target.y - position.y) < 0.5 else {
+            return false
+        }
+        position = target
+        isMoving = false
+        return true
+    }
+
     var frame: CGRect {
         CGRect(x: position.x - Self.size.width / 2, y: position.y, width: Self.size.width, height: Self.size.height)
     }

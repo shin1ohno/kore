@@ -17,6 +17,16 @@ final class CharacterTests: XCTestCase {
         XCTAssertTrue(motion.facingLeft)
     }
 
+    func testSettlesOnlyAfterArriving() {
+        let target = CGPoint(x: 300, y: 200)
+        var motion = CharacterMotion(screen: screen, target: target, reduceMotion: false)
+        XCTAssertFalse(motion.settle(at: target))
+        for _ in 0..<90 { motion.step(1.0 / 60, target: target) }
+        XCTAssertTrue(motion.settle(at: target))
+        XCTAssertEqual(motion.position, target)
+        XCTAssertFalse(motion.settle(at: CGPoint(x: 500, y: 200)))
+    }
+
     func testReducedMotionStartsAtTheTarget() {
         let target = CGPoint(x: 300, y: 200)
         XCTAssertEqual(CharacterMotion(screen: screen, target: target, reduceMotion: true).position, target)

@@ -80,13 +80,19 @@ final class PointerOverlay {
         let screen = screenFrame(at: mouse)
         motion = CharacterMotion(screen: screen, target: CharacterMotion.target(pointer: mouse, screen: screen),
                                  reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        wake()
+        tick()
+    }
+
+    /// Runs the timer only while the character has somewhere to go.
+    private func wake() {
+        guard motion != nil, ticker == nil else { return }
         lastTick = ProcessInfo.processInfo.systemUptime
         let ticker = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(ticker, forMode: .common)
         self.ticker = ticker
-        tick()
     }
 
     private func tick() {
@@ -94,11 +100,16 @@ final class PointerOverlay {
         let dt = min(0.05, now - lastTick)
         lastTick = now
         let mouse = NSEvent.mouseLocation
-        motion?.step(dt, target: CharacterMotion.target(pointer: mouse, screen: screenFrame(at: mouse)))
+        let target = CharacterMotion.target(pointer: mouse, screen: screenFrame(at: mouse))
+        motion?.step(dt, target: target)
+        if motion?.settle(at: target) == true {
+            ticker?.invalidate()
+            ticker = nil
+        }
         guard let motion else { return }
         let pose: CharacterPose
         var mirrored: Bool
-        if motion.isMoving {
+        if motion.isMoving, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             pose = Int(now / 0.12) % 2 == 0 ? .hopLow : .hopHigh
             mirrored = motion.facingLeft
         } else {
@@ -126,6 +137,7 @@ final class PointerOverlay {
     }
 
     private func mouseMoved() {
+        wake()
         if holdsKeyboardSelection { return }
         refresh()
     }
@@ -154,6 +166,8 @@ final class PointerOverlay {
     private func redraw() {
         let mouse = NSEvent.mouseLocation
         views.forEach { $0.show(current, mouse: mouse, primaryHeight: primaryHeight) }
+        // The standing pose depends on what is selected.
+        wake()
     }
 
     private func confirm() {
