@@ -12,7 +12,8 @@ Accessibility and Screen Recording grants survive new releases. Ad-hoc builds
 
 ## Until a Developer ID build exists
 
-Every `scripts/bundle.sh` build is ad-hoc signed with a new code hash, so macOS drops the
+On a Mac with an Apple Development certificate, `scripts/bundle.sh` signs with it (run it in that
+Mac's Terminal), and the grants survive rebuilds. An ad-hoc build has a new code hash, so macOS drops the
 Accessibility grant and asks again (the list may still show Kore as on). Deferred by the owner on
 2026-12-12 until Developer ID signing is set up. After a rebuild:
 

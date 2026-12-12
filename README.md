@@ -53,6 +53,8 @@ On macOS 27.2 or later the model list also offers Apple's Foundation Models:
 - **Apple オンデバイス**: runs on this Mac; the screenshot and text never leave it; no API key. Needs Apple Intelligence turned on.
 - **Apple Private Cloud Compute**: the screenshot and text are sent to Apple. It can report "unavailable" (for example `systemNotReady`) or fail at request time depending on the Mac.
 
+Private Cloud Compute needs an entitlement that Apple grants per developer account; without it every request fails. `docs/pcc-entitlement.md` has the steps.
+
 Both receive the element screenshot. If a request with the image fails, Kore retries with text only and says so in the status line. `AppleClientLiveTests` exercises the real on-device model: `KORE_LIVE_APPLE=1 swift test --filter AppleClientLiveTests`. Building needs the Xcode 27 SDK.
 
 ## Layout
