@@ -67,9 +67,11 @@ final class ConversationController {
     private let claude = ClaudeClient()
     private let apple = AppleClient()
     private var claudeCode: ClaudeCodeSession?
+    private let windowText: WindowTextCache?
     private var modelObserver: AnyCancellable?
 
-    init(snapshot: ElementSnapshot, png: Data?, anchor: CGRect) {
+    init(snapshot: ElementSnapshot, png: Data?, anchor: CGRect, readWindow: ScreenTextReader? = nil) {
+        windowText = readWindow.map(WindowTextCache.init)
         model = ConversationModel(snapshot: snapshot, png: png)
         self.anchor = anchor
         let middle = CGPoint(x: anchor.midX, y: anchor.midY)
@@ -122,6 +124,7 @@ final class ConversationController {
     func releaseHighlight() {
         highlightActive = false
         highlight.hide()
+        if let windowText { Task { await windowText.expire() } }
     }
 
     var isPinned: Bool { model.pinned && panel != nil }
@@ -170,6 +173,7 @@ final class ConversationController {
         let png = model.conversation.png
         let model = model
         let claude = claude, apple = apple
+        let readWindow: ScreenTextReader? = windowText.map { cache in { await cache.text() } }
         let history = model.conversation.exchanges.dropLast().filter(\.isHistory).map(\.id)
         // Another model's answer is one the process never saw, so it could not be used again.
         if choice.provider != .claudeCode { endClaudeCode() }
@@ -185,7 +189,8 @@ final class ConversationController {
                 case .claudeCode:
                     stream = try claudeCodeStream(turns: turns, png: png, history: history, id: id)
                 case .apple:
-                    stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png)
+                    stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png,
+                                          readWindow: readWindow)
                 }
                 for try await chunk in stream { model.conversation.apply(chunk, to: id) }
                 model.conversation.finish(id)

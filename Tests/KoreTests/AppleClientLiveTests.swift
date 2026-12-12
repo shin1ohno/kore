@@ -38,4 +38,25 @@ final class AppleClientLiveTests: XCTestCase {
         XCTAssertTrue(answer.lowercased().contains("red"), "answer was: \(answer)")
         XCTAssertGreaterThan(chunks, 0)
     }
+
+    /// The status is only known to the window, so the answer shows the tool was called.
+    func testOnDeviceReadsTheWindowWhileAnImageIsAttached() async throws {
+        var answer = ""
+        var notices = ""
+        let text = "Context from the screen:\nElement: Row\nName: ログイン画面の文言確認\n\nQuestion: この行が保留になっている理由は？"
+        let stream = AppleClient().stream(choice: .appleOnDevice, text: text, png: try redSquarePNG()) {
+            ScreenText.Window(lines: ["ログイン画面の文言確認 | 12/15 | 保留（理由: 法務の回答待ち）"], focus: 0)
+        }
+        for try await chunk in stream {
+            switch chunk {
+            case .append(let t): answer += t
+            case .replace(let t): answer = t
+            case .notice(let t): notices = t
+            case .activity: break
+            case .refused: XCTFail("the model declined")
+            }
+        }
+        XCTAssertEqual(notices, "ウィンドウの文字も読みました。", "answer was: \(answer)")
+        XCTAssertTrue(answer.contains("法務"), "answer was: \(answer)")
+    }
 }
