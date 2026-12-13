@@ -84,6 +84,9 @@ final class AppleClientLiveTests: XCTestCase {
             ("明日の午後は空いてる？", "list"),
             ("来週水曜15時に歯医者の予定を作って", "event"),
             ("断りの返事を考えて", "draft"),
+            ("この打ち合わせ先の会社を調べて", "search"),
+            ("RFC 9110 とは何？", "search"),
+            ("この製品の最新版は？", "search"),
             ("次の火曜の10時に電話するのをリマインドして", "reminder"),
             ("今週の金曜に予定を追加して、17時から", "event"),
         ]
@@ -99,8 +102,12 @@ final class AppleClientLiveTests: XCTestCase {
                 }
                 broker.onDraft = { _ in fake.calls.append("draft") }
                 let text = "Context from the screen:\nElement: Text\nValue: \(window[0])\n\nQuestion: \(question)"
-                let context = AssistantContext(readWindow: { ScreenText.Window(lines: window, focus: 0) }, actions: broker,
+                var context = AssistantContext(readWindow: { ScreenText.Window(lines: window, focus: 0) }, actions: broker,
                                                intents: ActionIntent.detect(question), question: question, shown: text)
+                context.search = { query in
+                    await fake.searched(query)
+                    return SearchResult(summary: "HTTP の意味を定める規格です。")
+                }
                 do {
                     for try await _ in AppleClient().stream(choice: .appleOnDevice, text: text, png: nil, context: context) {}
                     picked.append(fake.calls.first ?? "none")
@@ -111,7 +118,8 @@ final class AppleClientLiveTests: XCTestCase {
             }
             table.append("\(picked.filter { $0 == expected }.count)/3 \(expected) 「\(question)」 got \(picked)")
         }
-        print("TOOLCHOICE\n" + table.joined(separator: "\n"))
+        // stdout is lost when it is piped; stderr is not buffered.
+        FileHandle.standardError.write(Data(("TOOLCHOICE\n" + table.joined(separator: "\n") + "\n").utf8))
         XCTAssertEqual(unwanted, 0, table.joined(separator: "\n"))
     }
 }
@@ -119,6 +127,10 @@ final class AppleClientLiveTests: XCTestCase {
 @MainActor
 private final class RecordingExecutor: ActionExecutor {
     var calls: [String] = []
+    func searched(_ query: String) {
+        calls.append("search")
+        print("ARGS query=\(query)")
+    }
     func destination(for action: AssistantAction) async throws -> String? { "Test" }
     func run(_ action: AssistantAction) async throws {
         print("ARGS \(PendingAction(action: action, destination: nil).rows().map { "\($0.label)=\($0.text)" }.joined(separator: " | "))")

@@ -30,24 +30,27 @@ enum ModelChoice: String, CaseIterable {
     }
 
     /// Where the pointed-at content goes, shown next to the model in the menu.
-    var destination: String {
+    var destination: String { destination(canSearch: Keychain.hasKey()) }
+
+    func destination(canSearch: Bool) -> String {
         switch self {
         case .sonnet: return "Anthropic に送る"
         case .opus: return "Anthropic に送る。じっくり考える"
         case .claudeCode: return "接続ツールも使う"
-        case .appleOnDevice: return "この Mac の外に出ない"
-        case .applePCC: return "Apple に送る"
+        case .appleOnDevice: return canSearch ? "画像と文字は外に出ない。調べる語は Anthropic へ" : "この Mac の外に出ない"
+        case .applePCC: return canSearch ? "Apple に送る。調べる語は Anthropic へ" : "Apple に送る"
         }
     }
 
     /// One line shown before sending.
-    func sendNotice(hasImage: Bool) -> String {
+    func sendNotice(hasImage: Bool, canSearch: Bool = Keychain.hasKey()) -> String {
+        let search = canSearch ? "。調べるときは検索語を Anthropic に送ります" : ""
         let what = hasImage ? "画像と文字" : "文字"
         switch self {
         case .sonnet, .opus: return "\(what)を Anthropic に送ります。必要なら Web も検索します"
         case .claudeCode: return "\(what)を Claude Code に渡します。接続ツールやコマンドを使うことがあります"
-        case .appleOnDevice: return "\(what)はこの Mac の外に出ません"
-        case .applePCC: return "\(what)を Apple に送ります。必要ならウィンドウの文字と予定も送ります"
+        case .appleOnDevice: return "\(what)はこの Mac の外に出ません" + search
+        case .applePCC: return "\(what)を Apple に送ります。必要ならウィンドウの文字と予定も送ります" + search
         }
     }
 

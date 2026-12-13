@@ -112,6 +112,7 @@ final class ConversationController {
         actions.onPending = { [weak self] in self?.model.pending = $0 }
         actions.onRecord = { [weak self] in self?.model.conversation.record($0) }
         actions.onDraft = { [weak self] in self?.model.conversation.addDraft($0) }
+        actions.onSources = { [weak self] in self?.model.conversation.addSources($0) }
         model.setAPIKey = { [weak self] in
             guard let self, APIKeyPrompt.run() else { return }
             self.retry(with: self.model.model)
@@ -202,6 +203,14 @@ final class ConversationController {
                                        shown: Conversation.flattened(turns.filter { $0.role == .user }),
                                        // A password manager's window may hold secrets, so nothing there can send the user elsewhere.
                                        mayOpenURLs: model.mayOpenLinks)
+        var search: (@Sendable (String) async throws -> SearchResult)?
+        if choice.provider == .apple, model.mayOpenLinks, Keychain.hasKey() {
+            search = { query in
+                guard let key = Keychain.apiKey() else { throw ClaudeError.noAPIKey }
+                return try await WebSearch(apiKey: key).search(query)
+            }
+        }
+        let ticket = actions.ticket
         let history = model.conversation.exchanges.dropLast().filter(\.isHistory).map(\.id)
         // Another model's answer is one the process never saw, so it could not be used again.
         if choice.provider != .claudeCode { endClaudeCode() }
@@ -218,7 +227,7 @@ final class ConversationController {
                     stream = try claudeCodeStream(turns: turns, png: png, history: history, id: id)
                 case .apple:
                     stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png,
-                                          context: context)
+                                          context: context.with(search: search, ticket: ticket))
                 }
                 for try await chunk in stream { model.conversation.apply(chunk, to: id) }
                 model.conversation.finish(id)

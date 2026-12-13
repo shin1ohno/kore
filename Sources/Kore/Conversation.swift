@@ -22,6 +22,7 @@ struct Exchange: Equatable, Identifiable {
     /// What tools did for this question. Only ever added to.
     var records: [String] = []
     var drafts: [String] = []
+    var sources: [WebSource] = []
     var state = State.streaming
 
     /// Whether this exchange is replayed to the model with later questions.
@@ -82,6 +83,13 @@ struct Conversation {
     /// Kept even when the answer was stopped, since it happened.
     mutating func record(_ line: String) {
         if !exchanges.isEmpty { exchanges[exchanges.count - 1].records.append(line) }
+    }
+
+    mutating func addSources(_ sources: [WebSource]) {
+        guard !exchanges.isEmpty else { return }
+        for source in sources where !exchanges[exchanges.count - 1].sources.contains(where: { $0.url == source.url }) {
+            exchanges[exchanges.count - 1].sources.append(source)
+        }
     }
 
     mutating func addDraft(_ text: String) {
