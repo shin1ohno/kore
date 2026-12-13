@@ -147,6 +147,14 @@ struct ExchangeView: View {
             }
             ForEach(Array(exchange.drafts.enumerated()), id: \.offset) { _, draft in draftBox(draft) }
             ForEach(Array(exchange.records.enumerated()), id: \.offset) { _, line in note(line) }
+            if !exchange.sources.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    note("出典")
+                    ForEach(exchange.sources, id: \.url) { source in
+                        if let url = URL(string: source.url) { Link(source.title, destination: url).lineLimit(1) }
+                    }
+                }
+            }
             if !exchange.notice.isEmpty { note(exchange.notice) }
             switch exchange.state {
             case .streaming: note(exchange.activity.isEmpty ? "書いています…" : exchange.activity)

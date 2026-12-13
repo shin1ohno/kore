@@ -31,6 +31,12 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether a key is there, without reading it, so asking raises no keychain prompt.
+    static func hasKey() -> Bool {
+        SecItemCopyMatching(query() as CFDictionary, nil) == errSecSuccess
+            || ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"]?.isEmpty == false
+    }
+
     /// Keychain first; ANTHROPIC_API_KEY is a development fallback.
     static func apiKey() -> String? {
         if let k = load(), !k.isEmpty { return k }
