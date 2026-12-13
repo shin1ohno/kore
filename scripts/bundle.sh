@@ -31,6 +31,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Kore captures the screen element you point at so Claude can answer questions about it.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Kore reads your calendar and adds events when you ask it to.</string>
+  <key>NSRemindersFullAccessUsageDescription</key>
+  <string>Kore adds reminders when you ask it to.</string>
   <key>NSAccessibilityUsageDescription</key>
   <string>Kore reads the accessibility element under your cursor to show what will be sent.</string>
 </dict>

@@ -47,7 +47,7 @@ enum ModelChoice: String, CaseIterable {
         case .sonnet, .opus: return "\(what)を Anthropic に送ります。必要なら Web も検索します"
         case .claudeCode: return "\(what)を Claude Code に渡します。接続ツールやコマンドを使うことがあります"
         case .appleOnDevice: return "\(what)はこの Mac の外に出ません"
-        case .applePCC: return "\(what)を Apple に送ります。必要ならウィンドウの文字も送ります"
+        case .applePCC: return "\(what)を Apple に送ります。必要ならウィンドウの文字と予定も送ります"
         }
     }
 

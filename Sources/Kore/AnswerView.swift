@@ -22,7 +22,16 @@ struct AnswerView: View {
                     .padding(16)
                 }
                 .onChange(of: conversation.exchanges.last?.answer) { _, _ in proxy.scrollTo("end") }
+                .onChange(of: conversation.exchanges.last?.records) { _, _ in proxy.scrollTo("end") }
+                .onChange(of: conversation.exchanges.last?.drafts) { _, _ in proxy.scrollTo("end") }
             }
+            // Links in an answer were written by a model, so they open only after being shown in full.
+            .environment(\.openURL, OpenURLAction { url in
+                guard model.mayOpenLinks else { return .discarded }
+                model.link = ActionInput.url(url.absoluteString)
+                return .handled
+            })
+            confirmation
             actions
             Divider().overlay(Theme.raised.ui)
             footer
@@ -30,6 +39,17 @@ struct AnswerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(PanelBackground())
         .onExitCommand(perform: model.close)
+    }
+
+    @ViewBuilder private var confirmation: some View {
+        if let pending = model.pending {
+            ConfirmCard(pending: pending, decide: model.decide)
+        } else if let link = model.link {
+            ConfirmCard(pending: PendingAction(action: .open(link))) { approved in
+                if approved { NSWorkspace.shared.open(link) }
+                model.link = nil
+            }
+        }
     }
 
     private func act(_ action: Failure.Action) {
@@ -125,6 +145,8 @@ struct ExchangeView: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            ForEach(Array(exchange.drafts.enumerated()), id: \.offset) { _, draft in draftBox(draft) }
+            ForEach(Array(exchange.records.enumerated()), id: \.offset) { _, line in note(line) }
             if !exchange.notice.isEmpty { note(exchange.notice) }
             switch exchange.state {
             case .streaming: note(exchange.activity.isEmpty ? "書いています…" : exchange.activity)
@@ -139,6 +161,19 @@ struct ExchangeView: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: 12)).foregroundStyle(Theme.muted.ui).textSelection(.enabled)
+    }
+
+    private func draftBox(_ draft: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            Button("コピー") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(draft, forType: .string)
+            }
+            .buttonStyle(KoreButtonStyle())
+        }
+        .padding(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line.ui))
     }
 
     private func card(_ failure: Failure) -> some View {
@@ -164,5 +199,39 @@ struct ExchangeView: View {
     static func markdown(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+}
+
+/// Asks before something happens outside the panel. No button answers to the Return key.
+struct ConfirmCard: View {
+    var pending: PendingAction
+    var decide: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(pending.question).fontWeight(.bold)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(pending.rows().enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.label).font(.system(size: 11)).foregroundStyle(Theme.muted.ui)
+                            Text(verbatim: row.text).textSelection(.enabled)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button(pending.approve) { decide(true) }.buttonStyle(KoreButtonStyle(prominent: true))
+                Button("やめる") { decide(false) }.buttonStyle(KoreButtonStyle())
+            }
+        }
+        .font(.system(size: 14))
+        .padding(14)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.lightBlue.ui))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
     }
 }
