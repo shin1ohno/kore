@@ -12,6 +12,12 @@ final class ConversationModel: ObservableObject {
     }
     private var remembersModel = true
     @Published var pinned = false
+    /// An action a tool asks to do, and a link clicked in an answer: both wait for the user.
+    @Published var pending: PendingAction?
+    @Published var link: URL?
+    var decide: (Bool) -> Void = { _ in }
+    /// False where the pointed element belongs to a password manager.
+    var mayOpenLinks = true
 
     let icon: NSImage?
     let thumbnail: NSImage?
@@ -68,6 +74,7 @@ final class ConversationController {
     private let apple = AppleClient()
     private var claudeCode: ClaudeCodeSession?
     private let windowText: WindowTextCache?
+    private let actions = ActionBroker(executor: SystemExecutor())
     private var modelObserver: AnyCancellable?
 
     init(snapshot: ElementSnapshot, png: Data?, anchor: CGRect, readWindow: ScreenTextReader? = nil) {
@@ -99,6 +106,12 @@ final class ConversationController {
             }
         }
         model.close = { [weak self] in self?.close() }
+        model.decide = { [weak self] in self?.actions.answer($0) }
+        let owner = NSRunningApplication(processIdentifier: model.conversation.snapshot.pid)?.bundleIdentifier
+        model.mayOpenLinks = ScreenText.mayRead(bundleID: owner)
+        actions.onPending = { [weak self] in self?.model.pending = $0 }
+        actions.onRecord = { [weak self] in self?.model.conversation.record($0) }
+        actions.onDraft = { [weak self] in self?.model.conversation.addDraft($0) }
         model.setAPIKey = { [weak self] in
             guard let self, APIKeyPrompt.run() else { return }
             self.retry(with: self.model.model)
@@ -113,6 +126,8 @@ final class ConversationController {
 
     func close() {
         task?.cancel()
+        actions.cancel()
+        model.link = nil
         endClaudeCode()
         removePanel()
         highlight.hide()
@@ -162,18 +177,31 @@ final class ConversationController {
 
     private func stop() {
         task?.cancel()
+        actions.cancel()
+        model.link = nil
         endClaudeCode()
         if let streamingID { model.conversation.stop(streamingID) }
     }
 
     private func run(_ id: UUID, choice: ModelChoice) {
         task?.cancel()
+        actions.beginQuestion(model.conversation.exchanges.last?.question ?? "")
+        model.link = nil
         streamingID = id
         let turns = model.conversation.turns()
         let png = model.conversation.png
         let model = model
         let claude = claude, apple = apple
         let readWindow: ScreenTextReader? = windowText.map { cache in { await cache.text() } }
+        // The previous question too, so that answering "10時で" still has the tool.
+        let asked = model.conversation.exchanges.suffix(2).map(\.question)
+        let context = AssistantContext(readWindow: readWindow, actions: actions,
+                                       intents: asked.reduce(into: []) { $0.formUnion(ActionIntent.detect($1)) },
+                                       question: asked.last ?? "",
+                                       // Only what the user and the screen said: an earlier answer's address is the model's.
+                                       shown: Conversation.flattened(turns.filter { $0.role == .user }),
+                                       // A password manager's window may hold secrets, so nothing there can send the user elsewhere.
+                                       mayOpenURLs: model.mayOpenLinks)
         let history = model.conversation.exchanges.dropLast().filter(\.isHistory).map(\.id)
         // Another model's answer is one the process never saw, so it could not be used again.
         if choice.provider != .claudeCode { endClaudeCode() }
@@ -190,7 +218,7 @@ final class ConversationController {
                     stream = try claudeCodeStream(turns: turns, png: png, history: history, id: id)
                 case .apple:
                     stream = apple.stream(choice: choice, text: Conversation.flattened(turns), png: png,
-                                          readWindow: readWindow)
+                                          context: context)
                 }
                 for try await chunk in stream { model.conversation.apply(chunk, to: id) }
                 model.conversation.finish(id)

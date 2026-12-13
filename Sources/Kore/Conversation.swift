@@ -19,11 +19,15 @@ struct Exchange: Equatable, Identifiable {
     var answer = ""
     var notice = ""
     var activity = ""
+    /// What tools did for this question. Only ever added to.
+    var records: [String] = []
+    var drafts: [String] = []
     var state = State.streaming
 
     /// Whether this exchange is replayed to the model with later questions.
     var isHistory: Bool {
-        (state == .done || state == .stopped) && !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (state == .done || state == .stopped)
+            && !(records.isEmpty && answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
 
@@ -55,7 +59,10 @@ struct Conversation {
     @discardableResult
     mutating func retry(with model: ModelChoice) -> UUID? {
         guard !isStreaming, let last = exchanges.popLast() else { return nil }
-        return ask(last.question, model: model)
+        let id = ask(last.question, model: model)
+        // Asking again does not undo what was already done.
+        exchanges[exchanges.count - 1].records = last.records
+        return id
     }
 
     mutating func apply(_ chunk: AnswerChunk, to id: UUID) {
@@ -70,6 +77,15 @@ struct Conversation {
             case .refused: exchange.state = .refused
             }
         }
+    }
+
+    /// Kept even when the answer was stopped, since it happened.
+    mutating func record(_ line: String) {
+        if !exchanges.isEmpty { exchanges[exchanges.count - 1].records.append(line) }
+    }
+
+    mutating func addDraft(_ text: String) {
+        if !exchanges.isEmpty { exchanges[exchanges.count - 1].drafts.append(text) }
     }
 
     mutating func finish(_ id: UUID) { updateStreaming(id) { $0.state = .done } }
@@ -93,7 +109,11 @@ struct Conversation {
                 ? ContextFormatter.promptText(snapshot, question: exchange.question)
                 : exchange.question
             turns.append(ChatTurn(role: .user, text: question))
-            if !isCurrent { turns.append(ChatTurn(role: .assistant, text: exchange.answer)) }
+            if !isCurrent {
+                let done = exchange.records.map { "（\($0)）" }
+                let answer = ([exchange.answer] + exchange.drafts + done).filter { !$0.isEmpty }
+                turns.append(ChatTurn(role: .assistant, text: answer.joined(separator: "\n")))
+            }
         }
         return turns
     }
